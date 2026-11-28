@@ -109,10 +109,18 @@ class TurnUsage {
 /// Output so far (estimated while streaming), and the average TPS of
 /// completed requests; null until actual usage and request time are known.
 class TurnOutput {
-  const TurnOutput({required this.tokens, this.tokensPerSecond});
+  const TurnOutput({
+    required this.tokens,
+    this.tokensPerSecond,
+    this.estimatedTokensPerSecond,
+  });
 
   final int tokens;
   final double? tokensPerSecond;
+
+  /// Fallback estimated speed (shown as `~X tok/s`) before [tokensPerSecond]
+  /// has enough timed streaming span to sample.
+  final double? estimatedTokensPerSecond;
 }
 
 /// A picture sent with a message.

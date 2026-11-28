@@ -382,47 +382,55 @@ enum StepAction { read, search, list, fetch, run, browse, use }
 
 /// The steps of a run, counted by what they did.
 class StepTally {
-  StepTally(Iterable<ChatItem> items) {
-    final files = <String>{};
+  StepTally([Iterable<ChatItem> items = const []]) {
     for (final item in items) {
-      if (item is CodeDiffItem) {
-        files.add(item.path);
-        editAdded += item.added;
-        editRemoved += item.removed;
-        continue;
-      }
-      final action = switch (item) {
-        ToolCallItem(:final kind) => switch (kind) {
-          ToolKind.read => StepAction.read,
-          ToolKind.grep || ToolKind.search => StepAction.search,
-          ToolKind.listDir => StepAction.list,
-          ToolKind.web => StepAction.fetch,
-          ToolKind.command => StepAction.run,
-          ToolKind.browser => StepAction.browse,
-          ToolKind.edit => null,
-          _ => StepAction.use,
-        },
-        TerminalItem(:final command) => commandAction(command),
-        _ => null,
-      };
-      if (action != null) counts[action] = (counts[action] ?? 0) + 1;
-      if (item case ThinkingItem(:final seconds?)) thought += seconds;
+      add(item);
     }
-    editFiles = files.length;
   }
 
   /// Unique files edited in the run.
-  int editFiles = 0;
+  int get editFiles => _files.length;
+  final Set<String> _files = {};
 
   /// Lines added and removed across those edits.
   int editAdded = 0;
   int editRemoved = 0;
+
+  /// Counts [item] when it is a quick step.
+  void add(ChatItem item) {
+    if (!isQuickStep(item)) return;
+    if (item is CodeDiffItem) {
+      _files.add(item.path);
+      editAdded += item.added;
+      editRemoved += item.removed;
+      return;
+    }
+    final action = switch (item) {
+      ToolCallItem(:final kind) => switch (kind) {
+        ToolKind.read => StepAction.read,
+        ToolKind.grep || ToolKind.search => StepAction.search,
+        ToolKind.listDir => StepAction.list,
+        ToolKind.web => StepAction.fetch,
+        ToolKind.command => StepAction.run,
+        ToolKind.browser => StepAction.browse,
+        ToolKind.edit => null,
+        _ => StepAction.use,
+      },
+      TerminalItem(:final command) => commandAction(command),
+      _ => null,
+    };
+    if (action != null) counts[action] = (counts[action] ?? 0) + 1;
+    if (item case ThinkingItem(:final seconds?)) thought += seconds;
+  }
 
   /// By action, in the order the line says them.
   final Map<StepAction, int> counts = {};
 
   /// Seconds spent thinking, all thoughts together.
   int thought = 0;
+
+  /// Whether nothing was counted.
+  bool get isEmpty => counts.isEmpty && thought == 0;
 }
 
 /// What a shell command does, as far as its words tell: one that only

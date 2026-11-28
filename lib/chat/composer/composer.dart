@@ -206,6 +206,9 @@ class ChatComposerState extends State<ChatComposer>
   /// The conversations the open @ offers, as they were when it was typed.
   List<Suggestion> _sessions = const [];
 
+  /// Swarm members the open @ offers, ahead of files, as they were when typed.
+  List<Suggestion> _members = const [];
+
   /// The stashes the open @ offers, after the files, as they were when it
   /// was typed.
   List<Suggestion> _stashes = const [];
@@ -215,6 +218,9 @@ class ChatComposerState extends State<ChatComposer>
     ...rankGroupedSuggestions(_stashes, query),
     ...rankGroupedSuggestions(_sessions, query),
   ];
+
+  List<SuggestionMatch> _rankMembers(String query) =>
+      rankGroupedSuggestions(_members, query);
 
   /// Whether the menu lists a mention's files and conversations or the
   /// commands: kept as it closes, for it to fade out as it was.
@@ -346,6 +352,43 @@ class ChatComposerState extends State<ChatComposer>
       ..replace(start, end, content)
       ..breakUndo();
     return true;
+  }
+
+  /// The local project's root for rebasing relative file/code tags across
+  /// projects; null on a remote host (whose paths are not this machine's).
+  String? get _localRoot =>
+      widget.hostFiles == null ? widget.session.root : null;
+
+  /// Enriches a copy of this composer's text with the images it refers to
+  /// and its local project root, so pasting into another composer keeps them
+  /// working.
+  String _encodeCopy(String markdown) =>
+      encodeComposerCopy(markdown, images: _pool, root: _localRoot);
+
+  /// Imports a copy made inside BaoCode: brings its images into [_pool]
+  /// with non-conflicting numbers, renumbers long pastes/quotes, and rebases
+  /// relative paths from another project.
+  String _pasteCopy(String markdown) {
+    final prepared = prepareComposerPaste(
+      markdown,
+      acceptsImages: widget.session.acceptsImages,
+      pool: _pool,
+      nextImageNumber:
+          math.max(
+            widget.session.lastImageNumber,
+            _pool.keys.fold(0, math.max),
+          ) +
+          1,
+      currentImageCount: _images.length,
+      maxImages: _maxImages,
+      nextPastedNumber: _nextPastedNumber(),
+      nextQuoteNumber: _nextPastedNumber(quoted: true),
+      targetRoot: _localRoot,
+    );
+    if (prepared.addedImages.isNotEmpty) {
+      _pool = {..._pool, ...prepared.addedImages};
+    }
+    return prepared.content;
   }
 
   /// The number for a long paste (a quote): one past the highest the text
@@ -924,11 +967,13 @@ class ChatComposerState extends State<ChatComposer>
     // stays text.
     if (visible && trigger.kind == SuggestionKind.file) {
       if (!trigger.sameAnchor(_trigger)) {
+        _members = vocabulary.members?.call() ?? [];
         _sessions = vocabulary.sessions?.call() ?? [];
         _stashes = vocabulary.stashes?.call() ?? [];
       }
       visible =
           vocabulary.suggestFiles != null ||
+          _members.isNotEmpty ||
           _sessions.isNotEmpty ||
           _stashes.isNotEmpty;
     }
@@ -948,7 +993,10 @@ class ChatComposerState extends State<ChatComposer>
           !trigger!.sameAnchor(_trigger) || trigger.query != _trigger!.query;
       if (queryChanged) {
         if (trigger.kind == SuggestionKind.file) {
-          _matches = _rankOthers(trigger.query);
+          _matches = [
+            ..._rankMembers(trigger.query),
+            ..._rankOthers(trigger.query),
+          ];
           if (vocabulary.suggestFiles case final suggest?) {
             unawaited(_lookUpFiles(trigger, suggest));
           }
@@ -993,6 +1041,7 @@ class ChatComposerState extends State<ChatComposer>
     }
     setState(() {
       _matches = [
+        ..._rankMembers(trigger.query),
         for (final suggestion in files)
           SuggestionMatch(
             suggestion,
@@ -1037,6 +1086,7 @@ class ChatComposerState extends State<ChatComposer>
     final vocabulary = ComposerVocabulary.read(context);
     final mentions =
         vocabulary.sessions != null ||
+        vocabulary.members != null ||
         vocabulary.suggestFiles != null ||
         vocabulary.stashes != null;
     for (var i = caret - 1; i >= 0; i--) {
@@ -1998,11 +2048,8 @@ class ChatComposerState extends State<ChatComposer>
         placeholder: context.l10n.composerPlaceholder,
         onKey: _handleKey,
         onPaste: _paste,
-        onPasteCopy: (markdown) => renumberPastes(
-          markdown,
-          from: _nextPastedNumber(),
-          quotesFrom: _nextPastedNumber(quoted: true),
-        ),
+        onCopy: _encodeCopy,
+        onPasteCopy: _pasteCopy,
         style: MarkdownEditorStyle(
           text: base,
           selection: AppColors.textSelection,
