@@ -307,6 +307,24 @@ abstract final class LinkMethods {
   /// ([LinkGroupMessage.images]): `{"type", "data"}`.
   static const groupImage = 'groupImage';
 
+  /// Long-lived duplex binary channel ([LinkPeer.openChannel]) for real-time
+  /// remote screen video frames and input control. `unknown` from a desktop
+  /// before remote screen support.
+  static const screenStream = 'screenStream';
+
+  /// `{}`: remote screen capability, OS permission state, and available
+  /// displays. `unknown` from a desktop before remote screen support.
+  static const screenStatus = 'screenStatus';
+
+  /// `{}`: reads the desktop's clipboard text (`{"text"}`) on demand during a
+  /// remote screen session. `unknown` from a desktop before it.
+  static const screenClipboardRead = 'screenClipboardRead';
+
+  /// `{"text", "paste"?}`: writes `text` to the desktop's clipboard (and
+  /// optionally pastes it when `paste` is true). `unknown` from a desktop
+  /// before it.
+  static const screenClipboardWrite = 'screenClipboardWrite';
+
   /// Those whose answers, or requests, can be large: each goes on a stream
   /// of its own (see [LinkPeer]), holding up nothing else. A picture sent
   /// (the user's, a bot's) is up to a megabyte: on the control stream, an
@@ -374,6 +392,7 @@ class LinkTask {
     this.command,
     this.summary,
     this.output = false,
+    this.stoppable = true,
   });
 
   factory LinkTask.fromJson(Map<String, Object?> json) => LinkTask(
@@ -388,6 +407,7 @@ class LinkTask {
     command: json['command'] as String?,
     summary: json['summary'] as String?,
     output: json['output'] == true,
+    stoppable: json['stoppable'] != false,
   );
 
   final String id;
@@ -412,6 +432,9 @@ class LinkTask {
   /// It has output to ask for ([LinkMethods.output]).
   final bool output;
 
+  /// Whether the user can stop this task directly via [LinkMethods.stopTask].
+  final bool stoppable;
+
   Map<String, Object?> toJson() => {
     'id': id,
     'kind': kind,
@@ -422,6 +445,7 @@ class LinkTask {
     'command': ?command,
     'summary': ?summary,
     if (output) 'output': true,
+    if (!stoppable) 'stoppable': false,
   };
 }
 
@@ -763,6 +787,88 @@ class SessionSummary {
   };
 }
 
+/// Whether this desktop exposes remote screen preview and control, and where
+/// its OS permissions and viewing state stand.
+class LinkScreenCapability {
+  const LinkScreenCapability({
+    this.enabled = false,
+    this.canControl = false,
+    this.permissionScreen = true,
+    this.permissionInput = true,
+    this.viewing = false,
+  });
+
+  factory LinkScreenCapability.fromJson(Map<String, Object?> json) =>
+      LinkScreenCapability(
+        enabled: json['enabled'] == true,
+        canControl: json['canControl'] == true,
+        permissionScreen: json['permissionScreen'] != false,
+        permissionInput: json['permissionInput'] != false,
+        viewing: json['viewing'] == true,
+      );
+
+  /// Paired devices are allowed to view this desktop's screen.
+  final bool enabled;
+
+  /// Paired devices are allowed to inject mouse and keyboard input.
+  final bool canControl;
+
+  /// The OS has granted screen capture permission (e.g. macOS Screen Recording).
+  final bool permissionScreen;
+
+  /// The OS has granted input injection permission (e.g. macOS Accessibility).
+  final bool permissionInput;
+
+  /// A paired device is currently viewing or controlling this screen.
+  final bool viewing;
+
+  LinkScreenCapability copyWith({
+    bool? enabled,
+    bool? canControl,
+    bool? permissionScreen,
+    bool? permissionInput,
+    bool? viewing,
+  }) => LinkScreenCapability(
+    enabled: enabled ?? this.enabled,
+    canControl: canControl ?? this.canControl,
+    permissionScreen: permissionScreen ?? this.permissionScreen,
+    permissionInput: permissionInput ?? this.permissionInput,
+    viewing: viewing ?? this.viewing,
+  );
+
+  Map<String, Object?> toJson() => {
+    'enabled': enabled,
+    'canControl': canControl,
+    'permissionScreen': permissionScreen,
+    'permissionInput': permissionInput,
+    'viewing': viewing,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is LinkScreenCapability &&
+      other.enabled == enabled &&
+      other.canControl == canControl &&
+      other.permissionScreen == permissionScreen &&
+      other.permissionInput == permissionInput &&
+      other.viewing == viewing;
+
+  @override
+  int get hashCode => Object.hash(
+    enabled,
+    canControl,
+    permissionScreen,
+    permissionInput,
+    viewing,
+  );
+
+  @override
+  String toString() =>
+      'LinkScreenCapability(enabled: $enabled, canControl: $canControl, '
+      'permissionScreen: $permissionScreen, permissionInput: $permissionInput, '
+      'viewing: $viewing)';
+}
+
 /// The desktop's projects and agents.
 class LinkState {
   const LinkState({
@@ -771,6 +877,7 @@ class LinkState {
     this.sessions = const [],
     this.bots = const [],
     this.groups = const [],
+    this.screen,
   });
 
   factory LinkState.fromJson(Map<String, Object?> json) => LinkState(
@@ -791,6 +898,12 @@ class LinkState {
       for (final group in (json['groups'] as List?) ?? const [])
         LinkGroup.fromJson(_map(group)),
     ],
+    screen: switch (json['screen']) {
+      final Map<String, Object?> screen => LinkScreenCapability.fromJson(
+        screen,
+      ),
+      _ => null,
+    },
   );
 
   final DeviceInfo device;
@@ -804,6 +917,10 @@ class LinkState {
   /// The group chats of the user and their [bots].
   final List<LinkGroup> groups;
 
+  /// Remote screen viewing and control capability; null from a desktop before
+  /// remote screen support.
+  final LinkScreenCapability? screen;
+
   Map<String, Object?> toJson() => {
     'device': device.toJson(),
     'projects': [for (final project in projects) project.toJson()],
@@ -811,6 +928,7 @@ class LinkState {
     if (bots.isNotEmpty) 'bots': [for (final bot in bots) bot.toJson()],
     if (groups.isNotEmpty)
       'groups': [for (final group in groups) group.toJson()],
+    if (screen case final screen?) 'screen': screen.toJson(),
   };
 }
 

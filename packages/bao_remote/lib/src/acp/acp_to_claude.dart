@@ -398,6 +398,19 @@ Map<String, Object?> _todo(String content, Object? status) => {
             input: {'file_path': path, 'content': content},
           );
         }
+        final oldText =
+            _string(input['Target']) ?? _string(input['TargetContent']);
+        if (oldText != null) {
+          return (
+            name: 'Edit',
+            input: {
+              'file_path': path,
+              'old_string': oldText,
+              'new_string':
+                  '${input['Replacement'] ?? input['ReplacementContent'] ?? ''}',
+            },
+          );
+        }
       }
     case 'read':
       if (call.path case final path?) {
@@ -481,9 +494,18 @@ claudeToolResult(
         isError: false,
         structured: {'answers': answers},
       );
-    // agy keeps a search's results to itself: nothing to show.
-    case 'WebSearch' when output.isEmpty && !call.failed:
-      return (content: '', isError: false, structured: null);
+    // agy omits search_web results over ACP; when recovered from its local
+    // transcript/step output, convert trailing `Sources:` links into a
+    // standard `Links: [...]` line so web icons parse them uniformly.
+    case 'WebSearch' when !call.failed:
+      if (output.isEmpty) {
+        return (content: '', isError: false, structured: null);
+      }
+      return (
+        content: _webSearchOutput(output),
+        isError: false,
+        structured: null,
+      );
     case 'Bash':
       final text = _commandOutput(output);
       final exit = switch (call.rawOutput) {
@@ -581,6 +603,96 @@ claudeToolResult(
       ],
     },
   );
+}
+
+/// Matches a Markdown citation line in Antigravity's `search_web` output, e.g.
+/// `[1] [github.com](https://vertexaisearch.cloud.google.com/...)`.
+final _agyWebSourcePattern = RegExp(
+  r'^\[\d+\]\s*\[([^\]]+)\]\((https?://[^\s)]+)\)\s*$',
+);
+
+/// Formats Antigravity's `search_web` output into Claude Code's `WebSearch`
+/// convention by appending a `Links: [...]` JSON line parsed from its trailing
+/// `Sources:` section (keeping `Links:` intact even when the summary is long).
+String _webSearchOutput(String output) {
+  final lines = const LineSplitter().convert(output);
+  if (lines.any((line) {
+    final trimmed = line.trimLeft();
+    return trimmed.startsWith('Links:') || trimmed.startsWith('Results:');
+  })) {
+    return _cut(output);
+  }
+
+  // Trim trailing empty lines and agy's redirect disclaimer note so we can
+  // locate the trailing citation block cleanly.
+  var end = lines.length;
+  while (end > 0) {
+    final trimmed = lines[end - 1].trim();
+    if (trimmed.isEmpty ||
+        trimmed.startsWith('Note: Source URLs are HTTP redirects')) {
+      end--;
+      continue;
+    }
+    break;
+  }
+
+  final links = <Map<String, String>>[];
+  int? sourcesHeader;
+  for (var i = end - 1; i >= 0; i--) {
+    if (lines[i].trim() == 'Sources:') {
+      sourcesHeader = i;
+      break;
+    }
+  }
+
+  var bodyEnd = end;
+  if (sourcesHeader != null) {
+    for (var i = sourcesHeader + 1; i < end; i++) {
+      final match = _agyWebSourcePattern.firstMatch(lines[i].trim());
+      if (match != null) {
+        links.add({'title': match.group(1)!.trim(), 'url': match.group(2)!});
+      }
+    }
+    if (links.isNotEmpty) {
+      bodyEnd = sourcesHeader;
+    }
+  } else {
+    // Fallback when transcript truncation cut out the `Sources:` header line
+    // itself while leaving trailing `[n] [host](url)` lines intact.
+    var start = end;
+    while (start > 0) {
+      final trimmed = lines[start - 1].trim();
+      if (trimmed.isEmpty) {
+        start--;
+        continue;
+      }
+      if (_agyWebSourcePattern.hasMatch(trimmed)) {
+        start--;
+        continue;
+      }
+      break;
+    }
+    for (var i = start; i < end; i++) {
+      final match = _agyWebSourcePattern.firstMatch(lines[i].trim());
+      if (match != null) {
+        links.add({'title': match.group(1)!.trim(), 'url': match.group(2)!});
+      }
+    }
+    if (links.isNotEmpty) {
+      bodyEnd = start;
+    }
+  }
+
+  if (links.isEmpty) return _cut(output);
+
+  final body = lines.sublist(0, bodyEnd).join('\n').trimRight();
+  final linksLine = 'Links: ${jsonEncode(links)}';
+  if (body.isEmpty) return linksLine;
+  final budget = maxResultChars - linksLine.length - 2;
+  final keptBody = budget > 0 && body.length > budget
+      ? '${body.substring(0, budget)}\n… (${body.length - budget} more characters)'
+      : body;
+  return '$keptBody\n\n$linksLine';
 }
 
 /// What agy prints before a command's output (when it ran, its exit code)
@@ -702,6 +814,13 @@ class AgyQuestionForm {
       },
   ];
 
+  /// Picks the first option for every question: used by unattended bots so
+  /// elicitation forms never block waiting for a user at the desktop.
+  Map<String, String> autoAnswers() => {
+    for (final field in _fields)
+      if (field.choices.isNotEmpty) field.title: field.choices.first.$2,
+  };
+
   /// The form filled in with [answers] (AskUserQuestion's: by question,
   /// the choices picked joined by `, `): the choices as their numbers,
   /// what matches none in the user's words.
@@ -731,6 +850,57 @@ class AgyQuestionForm {
     }
     return content;
   }
+}
+
+/// Fallback answer text for free-form elicitation fields in unattended mode.
+const autoElicitFallbackAnswer = '你来决定';
+
+/// Best-effort automatic answers for an arbitrary JSON Schema [schema]
+/// (`elicitation/create` `requestedSchema`) that did not match
+/// [AgyQuestionForm]: picks the first choice for choice fields, fills
+/// [autoElicitFallbackAnswer] for free-text string fields, and `true` for
+/// boolean confirmations. Returns null when no fields can be populated.
+Map<String, Object?>? autoElicitContent(Object? schema) {
+  if (schema is! Map) return null;
+  final properties = schema['properties'];
+  if (properties is! Map || properties.isEmpty) return null;
+  final content = <String, Object?>{};
+  for (final MapEntry(:key, :value) in properties.entries) {
+    if (key is! String || value is! Map) continue;
+    if (key.endsWith('_other') &&
+        properties.containsKey(key.substring(0, key.length - 6))) {
+      continue;
+    }
+    final type = value['type'];
+    final many = type == 'array';
+    final items = value['items'];
+    final rawChoices = [
+      ...?value['oneOf'] as List?,
+      ...?value['anyOf'] as List?,
+      if (items is Map) ...?(items['anyOf'] ?? items['oneOf']) as List?,
+    ];
+    Object? firstChoice;
+    for (final choice in rawChoices) {
+      if (choice is Map && choice['const'] != null) {
+        firstChoice = choice['const'];
+        break;
+      }
+    }
+    if (firstChoice == null) {
+      final enumValues = value['enum'] ?? (items is Map ? items['enum'] : null);
+      if (enumValues is List && enumValues.isNotEmpty) {
+        firstChoice = enumValues.first;
+      }
+    }
+    if (firstChoice != null) {
+      content[key] = many ? [firstChoice] : firstChoice;
+    } else if (type == 'string') {
+      content[key] = autoElicitFallbackAnswer;
+    } else if (type == 'boolean') {
+      content[key] = true;
+    }
+  }
+  return content.isEmpty ? null : content;
 }
 
 class _FormField {

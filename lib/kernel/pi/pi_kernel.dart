@@ -1851,6 +1851,20 @@ class PiKernel
   @override
   bool get loadingEarlier => false;
 
+  /// No turn index to search: earlier turns are read by [loadEarlier].
+  @override
+  Future<List<({String promptUuid, int occurrences})>> searchEarlier(
+    RegExp pattern,
+  ) async => const [];
+
+  /// Reads all that remains: there is no telling where a turn starts.
+  @override
+  Future<void> loadUntil(String promptUuid) async {
+    for (var i = 0; i < 200 && hasEarlierHistory && !_disposed; i++) {
+      await loadEarlier();
+    }
+  }
+
   @override
   Future<void> loadEarlier() async {
     if (_shownFrom == 0 || _disposed) return;

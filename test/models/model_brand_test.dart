@@ -10,7 +10,7 @@ void main() {
     const cases = {
       'claude-sonnet-4-5': 'claude',
       'anthropic/claude-opus-4.1': 'claude',
-      'claude-fable-5-1-reversed': 'claude',
+      'claude-fable-5-2-reversed': 'claude',
       'gpt-5': 'codex',
       'gpt-6-luna': 'codex',
       'gpt-5.3-codex-spark': 'codex',

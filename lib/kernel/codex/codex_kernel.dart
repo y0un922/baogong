@@ -2135,6 +2135,20 @@ class CodexKernel
     });
   }
 
+  /// No turn index to search: earlier turns are read by [loadEarlier].
+  @override
+  Future<List<({String promptUuid, int occurrences})>> searchEarlier(
+    RegExp pattern,
+  ) async => const [];
+
+  /// Reads all that remains: there is no telling where a turn starts.
+  @override
+  Future<void> loadUntil(String promptUuid) async {
+    for (var i = 0; i < 200 && hasEarlierHistory && !_disposed; i++) {
+      await loadEarlier();
+    }
+  }
+
   Future<void> _readEarlier() async {
     emitInfoChanged();
     final List<Map<String, Object?>> turns;

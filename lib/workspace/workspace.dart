@@ -203,6 +203,23 @@ class AgentThread {
   bool pinned;
   bool archived;
 
+  /// When the latest non-interrupted turn finished in this run; null until
+  /// a turn ends here.
+  DateTime? get lastCompletedAt => _lastCompletedAt;
+  DateTime? _lastCompletedAt;
+  int _completedSeq = 0;
+
+  /// Since when it has been waiting on the user ([ThreadStatus.needsInput]).
+  DateTime? get needsInputSince => _needsInputSince;
+  DateTime? _needsInputSince;
+
+  /// The pending approval or question, without opening a closed session.
+  InteractionRequest? get pendingInteraction => _session?.pendingInteraction;
+
+  /// Whether a written plan awaits the user's go-ahead, without opening a
+  /// closed session.
+  bool get canStartPlan => _session?.canStartPlan ?? false;
+
   /// The last turn end the user has seen (see [ChatSession.lastTurnEndSeq]).
   int _seenSeq;
 
@@ -256,6 +273,7 @@ class AgentThread {
   _Snapshot get _snapshot => (
     status: status,
     background: runsInBackground,
+    lastCompletedSeq: _completedSeq,
     title: title,
     diff: diff,
     kernel: kernel.id,
@@ -277,6 +295,7 @@ typedef AgentTerminalPlace = ({
 typedef _Snapshot = ({
   ThreadStatus status,
   bool background,
+  int lastCompletedSeq,
   String title,
   ({int added, int removed})? diff,
   String kernel,
@@ -1746,15 +1765,50 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
     notifyListeners();
   }
 
+  String? _appFolderRoot;
+  String? _appFolderRootTrimmed;
+
   /// The folder the app keeps its own things in (the bots'), whose every
   /// folder is its own: never listed, even one whose bot is gone.
-  String? appFolderRoot;
+  String? get appFolderRoot => _appFolderRoot;
+  set appFolderRoot(String? value) {
+    _appFolderRoot = value;
+    if (value == null || value.isEmpty) {
+      _appFolderRootTrimmed = null;
+      return;
+    }
+    var trimmed = value;
+    while (trimmed.length > 1 &&
+        (trimmed.endsWith('/') || trimmed.endsWith('\\'))) {
+      trimmed = trimmed.substring(0, trimmed.length - 1);
+    }
+    _appFolderRootTrimmed = trimmed;
+  }
 
   /// Whether [path] is a folder the app keeps for itself: never listed.
   bool isAppFolder(String path) {
     if (agentSetup?.call(path) != null) return true;
-    final root = appFolderRoot;
-    return root != null && (path == root || p.isWithin(root, path));
+    final root = _appFolderRoot;
+    if (root == null) return false;
+    if (path == root) return true;
+    final trimmed = _appFolderRootTrimmed;
+    // Fast path for normalized POSIX absolute paths: avoids `p.isWithin`,
+    // which invokes `Directory.current` (`getcwd` syscall) on every check.
+    if (trimmed != null &&
+        trimmed.length > 1 &&
+        p.style == p.Style.posix &&
+        trimmed.startsWith('/') &&
+        path.startsWith('/') &&
+        !trimmed.contains('..') &&
+        !trimmed.contains('//') &&
+        !path.contains('..') &&
+        !path.contains('//')) {
+      if (path == trimmed) return true;
+      return path.length > trimmed.length &&
+          path.startsWith(trimmed) &&
+          path.codeUnitAt(trimmed.length) == 0x2F;
+    }
+    return p.isWithin(root, path);
   }
 
   /// [settings] with those of the app's folder [cwd] over them.
@@ -3460,6 +3514,17 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
     }
     // What ends in view is seen, while the window is in front.
     if (_windowActive && isShown(thread)) thread._markSeen();
+    if (session.lastTurnEndSeq > thread._completedSeq) {
+      thread._completedSeq = session.lastTurnEndSeq;
+      if (!session.lastTurnInterrupted) {
+        thread._lastCompletedAt = DateTime.now();
+      }
+    }
+    if (thread.status == ThreadStatus.needsInput) {
+      thread._needsInputSince ??= DateTime.now();
+    } else {
+      thread._needsInputSince = null;
+    }
     // Pinned or archived before its first message gave it an id.
     if (thread.pinned || thread.archived) _keepMarks(thread);
     // Attached under a parent before its first message gave it an id.
@@ -3548,6 +3613,24 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
                 null => false,
               },
             });
+
+  /// Marks every unread agent listed in the sidebar as seen without
+  /// touching those waiting on the user ([ThreadStatus.needsInput]).
+  void markAllUnreadSeen() {
+    var changed = false;
+    for (final thread in _threads) {
+      if (thread.archived ||
+          isHidden(thread.project) ||
+          !listsInSidebar(thread) ||
+          thread.shownStatus != ThreadStatus.unread) {
+        continue;
+      }
+      thread._markSeen();
+      _snapshots[thread] = thread._snapshot;
+      changed = true;
+    }
+    if (changed) notifyListeners();
+  }
 
   /// Marks what shows as seen, while the window is in front; whether any
   /// was unread.

@@ -5,12 +5,14 @@
 import FlutterMacOS
 import Foundation
 
+import bao_screen
 import bonsoir_darwin
 import pdfium_flutter
 import quill_native_bridge_macos
 import url_launcher_macos
 
 func RegisterGeneratedPlugins(registry: FlutterPluginRegistry) {
+  BaoScreenPlugin.register(with: registry.registrar(forPlugin: "BaoScreenPlugin"))
   SwiftBonsoirPlugin.register(with: registry.registrar(forPlugin: "SwiftBonsoirPlugin"))
   PDFiumFlutterPlugin.register(with: registry.registrar(forPlugin: "PDFiumFlutterPlugin"))
   QuillNativeBridgePlugin.register(with: registry.registrar(forPlugin: "QuillNativeBridgePlugin"))

@@ -41,6 +41,7 @@ import 'diagnostics/diagnostics_upload.dart';
 import 'extensions/theme_extensions.dart';
 import 'ide/editor_minimap_setting.dart';
 import 'ide/editor_word_wrap.dart';
+import 'ide/git/commit_message.dart' show CommitMessagePromptSetting;
 import 'ide/git/git_repository.dart';
 import 'ide/git/repository_scan.dart';
 import 'ide/language_mode.dart';
@@ -48,6 +49,7 @@ import 'ide/lsp/language_features.dart';
 import 'ide/lsp/lsp_process.dart';
 import 'ide/lsp/packs/language_packs.dart';
 import 'ide/terminal/pty.dart';
+import 'ide/terminal/terminal_clipboard.dart' show TerminalCopyOnSelection;
 import 'ide/terminal/terminal_colors.dart';
 import 'ide/terminal/terminal_instance.dart';
 import 'ide/terminal/terminal_settings.dart';
@@ -178,7 +180,7 @@ Future<void> main(List<String> arguments) async {
     final crashFolders = platformCrashReportFolders();
     EventLog.current = EventLog(
       DataDirectory.current.logsDir,
-      crashSince: (since) => crashReportSince(crashFolders, since),
+      crashSince: (since) => crashReportSinceAsync(crashFolders, since),
     );
     watchExit(DataDirectory.current.logsDir);
   }
@@ -235,7 +237,9 @@ Future<void> main(List<String> arguments) async {
     unawaited(ResumeAfterReset.current.load());
   }
   final workspace = Workspace(
-    preferences: PreferenceStore.file(),
+    preferences: kIsWeb
+        ? PreferenceStore.file()
+        : PreferenceStore.file(null, true),
     // Beside state.json: written as the user types.
     drafts: kIsWeb
         ? null
@@ -715,9 +719,16 @@ void followSettingsFiles(SettingsFiles files) {
   EditorWordWrap.follow(files.settings);
   // Whether the code editors show their minimap.
   EditorMinimap.follow(files.settings);
+  // Whether selecting text in a terminal copies it to the clipboard.
+  TerminalCopyOnSelection.follow(files.settings);
   // settings.json's git.autofetchInterval: seconds between background
   // fetches of the current branch's remote (180 s by default, 0 for off).
   GitAutoFetchSetting.follow(files.settings);
+  // settings.json's git.commitMessagePrompt: custom rules for Generate Commit
+  // Message, read each time a commit message is generated.
+  CommitMessagePromptSetting.current = () => CommitMessagePromptSetting.parse(
+    files.settings[CommitMessagePromptSetting.settingKey],
+  );
 }
 
 /// The app's updates (lib/update/): looked for as settings.json's
@@ -969,6 +980,9 @@ class _BaoCodeAppState extends State<BaoCodeApp>
       // The remote hosts' servers end, and all they run with them.
       await SshHosts.instance.closeAll();
       appExit(updating ? 'quit to update' : 'quit');
+      // The line that says how the run ended, on the disk before it goes:
+      // the next run reads it to tell a quit from a kill.
+      EventLog.current?.flush();
       return AppExitResponse.exit;
     },
   );

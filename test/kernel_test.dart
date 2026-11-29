@@ -278,6 +278,8 @@ List<String> shown(Transcript transcript) => [
         'diff: $fileName +${lines.length}',
       AgentItem(:final description) => 'agent: $description',
       NoticeItem(:final kind, :final text) => 'notice ${kind.name}: $text',
+      KernelSwitchItem(:final fromKernel, :final toKernel) =>
+        'switch: $fromKernel -> $toKernel',
       PlanItem(:final round, :final status, :final writes) =>
         'plan v$round ${status.name} ×$writes',
       LiveStatusItem(:final label) => 'status: $label',
@@ -6283,7 +6285,7 @@ void main() {
               },
               model('opus', 'claude-opus-4-6', ['low', 'high']),
               model('opus[1m]', 'claude-opus-4-6[1m]', ['low', 'high']),
-              model('fable[1m]', 'claude-fable-5-1', ['low', 'max']),
+              model('fable[1m]', 'claude-fable-5-2', ['low', 'max']),
               model('haiku', 'claude-haiku-4-5'),
             ],
           },

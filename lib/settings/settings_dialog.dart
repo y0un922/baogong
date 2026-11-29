@@ -305,6 +305,7 @@ class SettingsDialogState extends State<SettingsDialog> {
   /// Words a section is also found by in the search, beyond its name.
   static String keywords(BuildContext context, SettingsSection section) =>
       switch (section) {
+        SettingsSection.general => context.l10n.settingsGeneralKeywords,
         SettingsSection.appearance => context.l10n.settingsAppearanceKeywords,
         SettingsSection.terminal => context.l10n.settingsTerminalKeywords,
         SettingsSection.builtinCore => context.l10n.settingsBuiltinCoreKeywords,
