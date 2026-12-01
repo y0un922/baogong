@@ -366,7 +366,7 @@ class CodexKernel
   List<RateLimitWindow> get accountLimits => _limits;
 
   @override
-  Future<void> refreshUsage() async {
+  Future<void> refreshUsage({bool force = false}) async {
     try {
       final usage = await _request('account/rateLimits/read', const {});
       _takeLimits(usage['rateLimits']);
@@ -895,7 +895,11 @@ class CodexKernel
       ItemUpserted(
         nextSeq,
         turn.id,
-        UserMessageItem(text: turn.text, images: turn.images),
+        UserMessageItem(
+          text: turn.text,
+          images: turn.images,
+          sentAt: _turnStarted,
+        ),
       ),
     );
     final started = Completer<String?>();
@@ -1119,6 +1123,7 @@ class CodexKernel
           final started? => DateTime.now().difference(started),
           null => null,
         },
+        finishedAt: DateTime.now(),
         usage: spent
             ? TurnUsage(
                 inputTokens: _turnInput,
@@ -1597,10 +1602,22 @@ class CodexKernel
         final text = item['text'] as String? ?? '';
         if (history) {
           if (text.trim().isNotEmpty) {
-            emit(ItemUpserted(nextSeq, id, AssistantTextItem(text)));
+            emit(
+              ItemUpserted(
+                nextSeq,
+                id,
+                AssistantTextItem(text, at: DateTime.now()),
+              ),
+            );
           }
         } else {
-          emit(ItemCompleted(nextSeq, id, item: AssistantTextItem(text)));
+          emit(
+            ItemCompleted(
+              nextSeq,
+              id,
+              item: AssistantTextItem(text, at: DateTime.now()),
+            ),
+          );
         }
       case 'commandExecution':
         _commands.remove(id);

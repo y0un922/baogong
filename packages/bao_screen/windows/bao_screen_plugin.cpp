@@ -23,6 +23,7 @@ constexpr char kDecodeFrameChannelName[] =
 
 constexpr UINT kWmDrainEncodedFrames = WM_APP + 0x201;
 constexpr UINT kWmLocalInputYield = WM_APP + 0x202;
+constexpr UINT kWmRunUiCallbacks = WM_APP + 0x203;
 constexpr UINT_PTR kTimerLocalYieldCheck = 0xBA01;
 constexpr uint64_t kLocalYieldDurationMs = 3000;
 constexpr int32_t kMouseMoveThresholdPx = 20;
@@ -156,21 +157,29 @@ BaoScreenPlugin::BaoScreenPlugin(flutter::PluginRegistrarWindows* registrar)
 }
 
 BaoScreenPlugin::~BaoScreenPlugin() {
-  StopLocalInputMonitor(/*notify_dart=*/false);
-  StopCaptureInternal();
+  {
+    std::lock_guard<std::mutex> lock(ui_dispatch_->mutex);
+    ui_dispatch_->alive = false;
+    ui_dispatch_->msg_hwnd = nullptr;
+    ui_dispatch_->callbacks.clear();
+  }
+  // On Windows, PluginRegistrarWindows destroys registered plugins during
+  // FlutterDesktopViewControllerDestroy after the engine has already torn down
+  // its messenger and texture registrar. Do not call SetMessageHandler,
+  // SetMethodCallHandler, InvokeMethod, or UnregisterTexture here: calling
+  // FlutterDesktopMessengerSetCallback on the shut-down messenger dereferences
+  // a null engine pointer (flutter_windows.dll+0x1551f, 0xc0000005).
+  messenger_ = nullptr;
+  registrar_ = nullptr;
 
-  if (messenger_) {
-    messenger_->SetMessageHandler(kDecodeFrameChannelName, nullptr);
-  }
-  if (control_channel_) {
-    control_channel_->SetMethodCallHandler(nullptr);
-  }
+  StopLocalInputMonitor(/*notify_dart=*/false);
+  StopCaptureInternal(/*notify_dart=*/false);
 
   {
     std::lock_guard<std::mutex> lock(viewers_mutex_);
     for (auto& kv : viewers_) {
       if (kv.second) {
-        kv.second->Dispose();
+        kv.second->Dispose(/*unregister_texture=*/false);
       }
     }
     viewers_.clear();
@@ -197,10 +206,18 @@ bool BaoScreenPlugin::CreateMessageWindow() {
 
   msg_hwnd_ = CreateWindowExW(0, kMsgWindowClassName, L"", 0, 0, 0, 0, 0,
                               HWND_MESSAGE, nullptr, hinst, this);
+  {
+    std::lock_guard<std::mutex> lock(ui_dispatch_->mutex);
+    ui_dispatch_->msg_hwnd = msg_hwnd_;
+  }
   return msg_hwnd_ != nullptr;
 }
 
 void BaoScreenPlugin::DestroyMessageWindow() {
+  {
+    std::lock_guard<std::mutex> lock(ui_dispatch_->mutex);
+    ui_dispatch_->msg_hwnd = nullptr;
+  }
   if (msg_hwnd_) {
     DestroyWindow(msg_hwnd_);
     msg_hwnd_ = nullptr;
@@ -222,6 +239,10 @@ LRESULT CALLBACK BaoScreenPlugin::MessageWndProc(HWND hwnd,
       GetWindowLongPtrW(hwnd, GWLP_USERDATA));
   if (self && msg == kWmDrainEncodedFrames) {
     self->DrainEncodedFramesOnUiThread();
+    return 0;
+  }
+  if (self && msg == kWmRunUiCallbacks) {
+    self->DrainUiCallbacksOnUiThread();
     return 0;
   }
   if (self && msg == kWmLocalInputYield) {
@@ -455,7 +476,7 @@ void BaoScreenPlugin::OnLocalYieldTimer() {
 }
 
 void BaoScreenPlugin::NotifyLocalInputYieldToDart(bool active) {
-  if (!control_channel_) return;
+  if (!messenger_ || !control_channel_) return;
   flutter::EncodableMap args;
   args[flutter::EncodableValue("active")] = flutter::EncodableValue(active);
   control_channel_->InvokeMethod(
@@ -495,6 +516,35 @@ void BaoScreenPlugin::DrainEncodedFramesOnUiThread() {
     if (!pkt.empty()) {
       messenger_->Send(kEncodedFramesChannelName, pkt.data(), pkt.size());
     }
+  }
+}
+
+void BaoScreenPlugin::PostUiCallback(
+    const std::shared_ptr<UiDispatchState>& dispatch,
+    std::function<void()> fn) {
+  HWND hwnd = nullptr;
+  bool should_post = false;
+  {
+    std::lock_guard<std::mutex> lock(dispatch->mutex);
+    if (!dispatch->alive || !dispatch->msg_hwnd) return;
+    should_post = dispatch->callbacks.empty();
+    dispatch->callbacks.push_back(std::move(fn));
+    hwnd = dispatch->msg_hwnd;
+  }
+  if (should_post && hwnd) {
+    PostMessageW(hwnd, kWmRunUiCallbacks, 0, 0);
+  }
+}
+
+void BaoScreenPlugin::DrainUiCallbacksOnUiThread() {
+  std::deque<std::function<void()>> batch;
+  {
+    std::lock_guard<std::mutex> lock(ui_dispatch_->mutex);
+    if (!ui_dispatch_->alive) return;
+    batch.swap(ui_dispatch_->callbacks);
+  }
+  for (auto& fn : batch) {
+    if (fn) fn();
   }
 }
 
@@ -597,6 +647,18 @@ bool BaoScreenPlugin::StartCaptureInternal(const CaptureConfig& cfg,
 
   const WinDisplayInfo target_display = *target;
 
+  // Keep the display awake while a remote screen session is active, and nudge
+  // a sleeping physical monitor awake with a zero-delta synthetic move.
+  SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED |
+                          ES_SYSTEM_REQUIRED);
+  {
+    INPUT wake = {};
+    wake.type = INPUT_MOUSE;
+    wake.mi.dwFlags = MOUSEEVENTF_MOVE;
+    wake.mi.dwExtraInfo = static_cast<ULONG_PTR>(kBaoInjectExtraInfo);
+    SendInput(1, &wake, sizeof(INPUT));
+  }
+
   StartLocalInputMonitor();
 
   std::lock_guard<std::mutex> lock(capture_mutex_);
@@ -606,9 +668,10 @@ bool BaoScreenPlugin::StartCaptureInternal(const CaptureConfig& cfg,
   return true;
 }
 
-void BaoScreenPlugin::StopCaptureInternal() {
+void BaoScreenPlugin::StopCaptureInternal(bool notify_dart) {
   capture_running_.store(false);
-  StopLocalInputMonitor();
+  SetThreadExecutionState(ES_CONTINUOUS);
+  StopLocalInputMonitor(notify_dart);
   std::thread to_join;
   {
     std::lock_guard<std::mutex> lock(capture_mutex_);
@@ -842,6 +905,82 @@ void BaoScreenPlugin::HandleMethodCall(
     return;
   }
 
+  if (method == "listDisplayModes") {
+    int32_t display_id = 0;
+    if (const auto* args =
+            std::get_if<flutter::EncodableMap>(method_call.arguments())) {
+      display_id = GetIntArg(*args, "displayId", 0);
+    }
+    auto displays = EnumerateDisplays(GetFlutterViewHwnd());
+    {
+      std::lock_guard<std::mutex> lock(displays_mutex_);
+      cached_displays_ = displays;
+    }
+    const WinDisplayInfo* target = nullptr;
+    for (const auto& d : displays) {
+      if (d.id == display_id) {
+        target = &d;
+        break;
+      }
+    }
+    if (!target && !displays.empty()) {
+      target = &displays.front();
+    }
+    flutter::EncodableList list;
+    if (target) {
+      const auto modes = ListDisplayModes(*target);
+      list.reserve(modes.size());
+      for (const auto& m : modes) {
+        flutter::EncodableMap item;
+        item[flutter::EncodableValue("width")] =
+            flutter::EncodableValue(m.width);
+        item[flutter::EncodableValue("height")] =
+            flutter::EncodableValue(m.height);
+        item[flutter::EncodableValue("scale")] =
+            flutter::EncodableValue(m.scale);
+        item[flutter::EncodableValue("refreshHz")] =
+            flutter::EncodableValue(m.refresh_hz);
+        item[flutter::EncodableValue("current")] =
+            flutter::EncodableValue(m.current);
+        list.push_back(flutter::EncodableValue(std::move(item)));
+      }
+    }
+    result->Success(flutter::EncodableValue(std::move(list)));
+    return;
+  }
+
+  if (method == "setDisplayResolution") {
+    int32_t display_id = 0;
+    int32_t width = 0;
+    int32_t height = 0;
+    if (const auto* args =
+            std::get_if<flutter::EncodableMap>(method_call.arguments())) {
+      display_id = GetIntArg(*args, "displayId", 0);
+      width = GetIntArg(*args, "width", 0);
+      height = GetIntArg(*args, "height", 0);
+    }
+    auto displays = EnumerateDisplays(GetFlutterViewHwnd());
+    const WinDisplayInfo* target = nullptr;
+    for (const auto& d : displays) {
+      if (d.id == display_id) {
+        target = &d;
+        break;
+      }
+    }
+    if (!target && !displays.empty()) {
+      target = &displays.front();
+    }
+    const bool ok =
+        target ? SetDisplayResolution(*target, width, height) : false;
+    if (ok) {
+      auto refreshed = EnumerateDisplays(GetFlutterViewHwnd());
+      std::lock_guard<std::mutex> lock(displays_mutex_);
+      cached_displays_ = std::move(refreshed);
+    }
+    result->Success(flutter::EncodableValue(ok));
+    return;
+  }
+
   if (method == "startCapture") {
     CaptureConfig cfg;
     if (const auto* args =
@@ -984,6 +1123,95 @@ void BaoScreenPlugin::HandleMethodCall(
     }
     const bool ok = WinInputInjector::WriteClipboard(text);
     result->Success(flutter::EncodableValue(ok));
+    return;
+  }
+
+  if (method == "getVirtualDisplayStatus") {
+    auto shared_result = std::shared_ptr<
+        flutter::MethodResult<flutter::EncodableValue>>(std::move(result));
+    auto dispatch = ui_dispatch_;
+    std::thread([dispatch, shared_result]() {
+      const VirtualDisplayStatus st = VddClient::GetStatus();
+      PostUiCallback(dispatch, [shared_result, st]() {
+        flutter::EncodableMap resp;
+        resp[flutter::EncodableValue("supported")] =
+            flutter::EncodableValue(st.supported);
+        resp[flutter::EncodableValue("installed")] =
+            flutter::EncodableValue(st.installed);
+        resp[flutter::EncodableValue("serviceRunning")] =
+            flutter::EncodableValue(st.service_running);
+        resp[flutter::EncodableValue("enabled")] =
+            flutter::EncodableValue(st.enabled);
+        shared_result->Success(flutter::EncodableValue(std::move(resp)));
+      });
+    }).detach();
+    return;
+  }
+
+  if (method == "installVirtualDisplay") {
+    std::string driver_dir;
+    if (const auto* args =
+            std::get_if<flutter::EncodableMap>(method_call.arguments())) {
+      driver_dir = GetStringArg(*args, "driverDir", "");
+    }
+    auto shared_result = std::shared_ptr<
+        flutter::MethodResult<flutter::EncodableValue>>(std::move(result));
+    auto dispatch = ui_dispatch_;
+    std::thread([dispatch, shared_result, driver_dir]() {
+      const VirtualDisplayActionResult res = VddClient::Install(driver_dir);
+      PostUiCallback(dispatch, [shared_result, res]() {
+        flutter::EncodableMap resp;
+        resp[flutter::EncodableValue("ok")] = flutter::EncodableValue(res.ok);
+        if (!res.error.empty()) {
+          resp[flutter::EncodableValue("error")] =
+              flutter::EncodableValue(res.error);
+        }
+        shared_result->Success(flutter::EncodableValue(std::move(resp)));
+      });
+    }).detach();
+    return;
+  }
+
+  if (method == "uninstallVirtualDisplay") {
+    auto shared_result = std::shared_ptr<
+        flutter::MethodResult<flutter::EncodableValue>>(std::move(result));
+    auto dispatch = ui_dispatch_;
+    std::thread([dispatch, shared_result]() {
+      const VirtualDisplayActionResult res = VddClient::Uninstall();
+      PostUiCallback(dispatch, [shared_result, res]() {
+        flutter::EncodableMap resp;
+        resp[flutter::EncodableValue("ok")] = flutter::EncodableValue(res.ok);
+        if (!res.error.empty()) {
+          resp[flutter::EncodableValue("error")] =
+              flutter::EncodableValue(res.error);
+        }
+        shared_result->Success(flutter::EncodableValue(std::move(resp)));
+      });
+    }).detach();
+    return;
+  }
+
+  if (method == "setVirtualDisplayEnabled") {
+    bool enabled = false;
+    if (const auto* args =
+            std::get_if<flutter::EncodableMap>(method_call.arguments())) {
+      enabled = GetBoolArg(*args, "enabled", false);
+    }
+    auto shared_result = std::shared_ptr<
+        flutter::MethodResult<flutter::EncodableValue>>(std::move(result));
+    auto dispatch = ui_dispatch_;
+    std::thread([dispatch, shared_result, enabled]() {
+      const VirtualDisplayActionResult res = VddClient::SetEnabled(enabled);
+      PostUiCallback(dispatch, [shared_result, res]() {
+        flutter::EncodableMap resp;
+        resp[flutter::EncodableValue("ok")] = flutter::EncodableValue(res.ok);
+        if (!res.error.empty()) {
+          resp[flutter::EncodableValue("error")] =
+              flutter::EncodableValue(res.error);
+        }
+        shared_result->Success(flutter::EncodableValue(std::move(resp)));
+      });
+    }).detach();
     return;
   }
 

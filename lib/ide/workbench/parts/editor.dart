@@ -192,13 +192,15 @@ class EditorPart extends StatelessWidget {
             ListenableBuilder(
               listenable: Listenable.merge([editors.caret, language]),
               builder: (context, _) => IdeBreadcrumbs(
-                root: workspace.root,
+                root: active.isLocal ? '' : workspace.root,
                 path: active.path,
-                onReveal: services.get<ExplorerService>().reveal,
-                symbols: groups.isFocused(right)
+                onReveal: active.isLocal
+                    ? (_) {}
+                    : services.get<ExplorerService>().reveal,
+                symbols: !active.isLocal && groups.isFocused(right)
                     ? language.symbolPath
                     : const [],
-                onSymbol: language.revealSymbol,
+                onSymbol: active.isLocal ? null : language.revealSymbol,
               ),
             ),
         ],

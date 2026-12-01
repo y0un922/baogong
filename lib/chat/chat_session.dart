@@ -213,8 +213,10 @@ class ChatSession extends ChangeNotifier implements ChatFeed {
   }
 
   void _apply(KernelEvent event) {
-    if (event case SessionRenamed(:final title)) {
-      _renamed = title;
+    if (event case SessionRenamed(:final title, :final automatic)) {
+      if (!automatic || _renamed == null || _renamed!.automatic) {
+        _renamed = (title: title, automatic: automatic);
+      }
       notifyListeners();
       return;
     }
@@ -567,9 +569,9 @@ class ChatSession extends ChangeNotifier implements ChatFeed {
 
   /// Asks for the account's limits now (see [ReportsUsage.refreshUsage]);
   /// done once they came.
-  Future<void> refreshUsage() async {
+  Future<void> refreshUsage({bool force = false}) async {
     if (_kernel case final ReportsUsage kernel) {
-      await kernel.refreshUsage();
+      await kernel.refreshUsage(force: force);
     }
   }
 
@@ -610,15 +612,16 @@ class ChatSession extends ChangeNotifier implements ChatFeed {
     return _lastSuggestions;
   }
 
-  /// The suggestions of the agent's last text, if its turn ended with it:
-  /// none once the user has written since.
+  /// The suggestions of the agent's last reply in the current turn: none
+  /// once the user has written since. Falls back across earlier text items in
+  /// the same turn if the agent appended a trailing note after writing them.
   List<String> get _lastSuggestions {
     for (var i = _transcript.length - 1; i >= 0; i--) {
       switch (_transcript.itemAt(i)) {
         case UserMessageItem():
           return const [];
         case final AssistantTextItem text:
-          return text.suggestions;
+          if (text.suggestions.isNotEmpty) return text.suggestions;
         default:
       }
     }
@@ -1049,8 +1052,7 @@ class ChatSession extends ChangeNotifier implements ChatFeed {
   /// Stops what the tool call [id] runs, e.g. a subagent; null unless it
   /// runs as a task the kernel can stop.
   VoidCallback? stopOf(String? id) => switch (_runningTask(id)) {
-    final task?
-        when _kernel is RunsBackgroundTasks && canStopTask(task) =>
+    final task? when _kernel is RunsBackgroundTasks && canStopTask(task) =>
       () => stopTask(task),
     _ => null,
   };
@@ -1190,9 +1192,11 @@ class ChatSession extends ChangeNotifier implements ChatFeed {
     if (cwd == null) return path;
     final paths = RemoteLocation.pathsOf(cwd);
     path = nativePath(path, paths);
-    return paths.isAbsolute(path)
-        ? path
-        : paths.join(RemoteLocation.pathOf(cwd), path);
+    return paths.normalize(
+      paths.isAbsolute(path)
+          ? path
+          : paths.join(RemoteLocation.pathOf(cwd), path),
+    );
   }
 
   Iterable<({int seq, FileChange change, String? turnId})> get _pendingEdits {
@@ -1599,11 +1603,11 @@ class ChatSession extends ChangeNotifier implements ChatFeed {
     if (_kernel case final RenamesSession kernel) kernel.rename(title);
   }
 
-  String? _renamed;
+  ({String title, bool automatic})? _renamed;
 
   /// The name it was last given in the agent itself (Claude Code's
-  /// `/rename`), once: null after.
-  String? takeRenamed() {
+  /// `/rename`, or a backend's automatic title), once: null after.
+  ({String title, bool automatic})? takeRenamed() {
     final renamed = _renamed;
     _renamed = null;
     return renamed;
