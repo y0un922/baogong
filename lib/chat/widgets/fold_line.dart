@@ -19,9 +19,9 @@ export 'web_step_icons.dart'
         StepWebIcons,
         foldWebIcons;
 
-/// A run of quick steps, folded: "Edited 3 files +48 -12 · read 5 files,
-/// ran 2 commands", edits first when there are any, the counts standing
-/// out; then, fainter, how long it thought. Opens to the steps.
+/// A run of quick steps, folded: "Read 3 files, ran 2 commands", the
+/// counts standing out; then, fainter, how long it thought. Opens to the
+/// steps.
 class StepsFoldLine extends StatelessWidget {
   const StepsFoldLine({
     super.key,
@@ -64,7 +64,7 @@ class StepsFoldLine extends StatelessWidget {
             count,
           ),
     ];
-    // The line starts as a sentence does, unless edits already did.
+    // The line starts as a sentence does.
     if (capitalize) {
       if (actions.firstOrNull case (final first, final count)) {
         actions[0] = (first[0].toUpperCase() + first.substring(1), count);
@@ -89,32 +89,17 @@ class StepsFoldLine extends StatelessWidget {
     StepTally tally, {
     AppLocalizations? l10n,
     bool capitalize = true,
-    bool withEdits = true,
   }) {
     final strings = l10n ?? englishLocalizations;
-    final edited = withEdits ? _editedText(tally, strings) : null;
     final actions = _actions(
       tally,
       strings,
-      capitalize: capitalize && edited == null,
+      capitalize: capitalize,
     ).map((a) => a.$1).join(strings.stepsSeparator);
     return [
-      ?edited,
       if (actions.isNotEmpty) actions,
       ?_thought(tally, strings),
     ].join(' · ');
-  }
-
-  /// "Edited 3 files +48 -12", the run's edits; null when it edited none.
-  static String? _editedText(StepTally tally, AppLocalizations l10n) {
-    if (tally.editFiles <= 0) return null;
-    var phrase = l10n.stepsEdited(tally.editFiles);
-    phrase = phrase[0].toUpperCase() + phrase.substring(1);
-    return [
-      phrase,
-      if (tally.editAdded > 0) '+${tally.editAdded}',
-      if (tally.editRemoved > 0) '-${tally.editRemoved}',
-    ].join(' ');
   }
 
   @override
@@ -122,13 +107,7 @@ class StepsFoldLine extends StatelessWidget {
     final l10n = context.l10n;
     final count = TextStyle(color: AppColors.text, fontWeight: FontWeight.w600);
     final faint = TextStyle(color: AppColors.textFaint);
-    final plusMinus = TextStyle(
-      fontFamily: AppFonts.mono,
-      fontFamilyFallback: AppFonts.monoFallbacks,
-      fontSize: 11.5,
-    );
-    final edited = _editedText(tally, l10n);
-    final actions = _actions(tally, l10n, capitalize: edited == null);
+    final actions = _actions(tally, l10n);
     return _FoldSemantics(
       expanded: expanded,
       onToggle: onToggle,
@@ -144,31 +123,8 @@ class StepsFoldLine extends StatelessWidget {
           expanded: expanded,
         ),
         spans: [
-          if (edited != null) ...[
-            ..._withCount(
-              l10n.stepsEdited(tally.editFiles)[0].toUpperCase() +
-                  l10n.stepsEdited(tally.editFiles).substring(1),
-              tally.editFiles,
-              count,
-            ),
-            if (tally.editAdded > 0)
-              TextSpan(
-                text: ' +${tally.editAdded}',
-                style: plusMinus.copyWith(
-                  color: themeColors['chat.linesAddedForeground'],
-                ),
-              ),
-            if (tally.editRemoved > 0)
-              TextSpan(
-                text: ' -${tally.editRemoved}',
-                style: plusMinus.copyWith(
-                  color: themeColors['chat.linesRemovedForeground'],
-                ),
-              ),
-          ],
           for (final (i, (phrase, n)) in actions.indexed) ...[
-            if (i > 0 || edited != null)
-              TextSpan(text: i > 0 ? l10n.stepsSeparator : ' · '),
+            if (i > 0) TextSpan(text: l10n.stepsSeparator),
             ..._withCount(phrase, n, count),
           ],
           if (_thought(tally, l10n) case final thought?)
@@ -242,12 +198,7 @@ class WorkFoldLine extends StatelessWidget {
     final strings = l10n ?? englishLocalizations;
     final steps = tally == null || tally.isEmpty
         ? ''
-        : StepsFoldLine.text(
-            tally,
-            l10n: strings,
-            capitalize: false,
-            withEdits: false,
-          );
+        : StepsFoldLine.text(tally, l10n: strings, capitalize: false);
     return [
       _worked(strings, worked, stopped: stopped),
       if (edits.files > 0)
@@ -292,13 +243,7 @@ class WorkFoldLine extends StatelessWidget {
         ? null
         : StepsFoldLine._thought(shownTally, l10n);
     final header = StepHeader(
-      verb: text(
-        worked,
-        edits,
-        tally: shownTally,
-        l10n: l10n,
-        stopped: stopped,
-      ),
+      verb: text(worked, edits, tally: shownTally, l10n: l10n, stopped: stopped),
       expanded: expanded,
       onToggle: onToggle,
       trailingGap: 0,

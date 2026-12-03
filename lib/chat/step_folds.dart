@@ -40,11 +40,10 @@ class StepFold {
 typedef StepRow = ({StepFold? work, StepFold? steps, bool item});
 
 /// How a history folds: each run of at least two quick steps into one line
-/// ("Edited 3 files +48 -12 · read 5 files, ran 2 commands"), and each
-/// finished turn's work into one line before its answer ("Worked for 4m
-/// 32s"). Subagents and the agent's words stand apart: they break a run.
-/// A plan's card is never folded. One edit alone, nothing else to fold
-/// with, stays a compact line.
+/// ("Read 3 files, ran 2 commands"), and each finished turn's work into
+/// one line before its answer ("Worked for 4m 32s"). Edits, subagents and
+/// the agent's words stand apart: they break a run. A plan's card is never
+/// folded.
 ///
 /// Thoughts one after another, nothing between them, show as one (see
 /// [mergeThoughts]): its row is the first's, the others show nothing.
@@ -57,8 +56,8 @@ class StepFolds {
     this._items,
     this._thoughtRuns,
     this._thoughtOf,
-    this._editRuns,
-    this._editOf,
+    this._supersededTodos,
+    this._liveTodo,
   );
 
   /// Nothing folded.
@@ -71,7 +70,7 @@ class StepFolds {
     const {},
     const [],
     const {},
-    const [],
+    null,
   );
 
   /// Folds the [count] items given by [itemAt]. While [live], the last turn
@@ -87,8 +86,40 @@ class StepFolds {
     final turnEnds = <int, int>{};
     final thoughtRuns = <int, int>{};
     final thoughtOf = List<int?>.filled(count, null);
-    final editRuns = <int, int>{};
-    final editOf = List<int?>.filled(count, null);
+    final supersededTodos = <int>{};
+
+    final prompts = [
+      for (var i = 0; i < count; i++)
+        if (items[i] case UserMessageItem(queued: false)) i,
+    ];
+
+    // Within each turn (and before the first prompt, if any), the todo-list
+    // calls but the latest are superseded: shown as a light milestone, so
+    // repeated TodoWrite calls never clutter the conversation. The plan itself
+    // is docked over the composer (see `TodoDock`).
+    int? liveTodo;
+    int? partitionTodos(int start, int end) {
+      int? latest;
+      for (var i = start; i < end; i++) {
+        if (!hasTodoList(items[i])) continue;
+        if (latest != null) supersededTodos.add(latest);
+        latest = i;
+      }
+      return latest;
+    }
+
+    if (prompts.isEmpty) {
+      final latest = partitionTodos(0, count);
+      if (live) liveTodo = latest;
+    } else {
+      if (prompts.first > 0) partitionTodos(0, prompts.first);
+      for (var t = 0; t < prompts.length; t++) {
+        final start = prompts[t] + 1;
+        final end = t + 1 < prompts.length ? prompts[t + 1] : count;
+        final latest = partitionTodos(start, end);
+        if (live && t == prompts.length - 1) liveTodo = latest;
+      }
+    }
 
     for (var start = 0; start < count;) {
       if (items[start] is! ThinkingItem) {
@@ -102,25 +133,6 @@ class StepFolds {
       if (end - start >= 2) {
         thoughtRuns[start] = end;
         thoughtOf.fillRange(start + 1, end, start);
-      }
-      start = end;
-    }
-
-    for (var start = 0; start < count;) {
-      if (items[start] is! CodeDiffItem) {
-        start++;
-        continue;
-      }
-      final path = (items[start] as CodeDiffItem).path;
-      var end = start + 1;
-      while (end < count &&
-          items[end] is CodeDiffItem &&
-          (items[end] as CodeDiffItem).path == path) {
-        end++;
-      }
-      if (end - start >= 2) {
-        editRuns[start] = end;
-        editOf.fillRange(start + 1, end, start);
       }
       start = end;
     }
@@ -143,10 +155,6 @@ class StepFolds {
       start = end;
     }
 
-    final prompts = [
-      for (var i = 0; i < count; i++)
-        if (items[i] case UserMessageItem(queued: false)) i,
-    ];
     for (var t = 0; t < prompts.length; t++) {
       final prompt = prompts[t];
       final message = items[prompt] as UserMessageItem;
@@ -176,9 +184,12 @@ class StepFolds {
       // Stopped with none, all of it folds but what was said of why (an
       // error); ended so on its own, it shows as it is.
       var answer = last + 1;
-      if (items[last] is AssistantTextItem) {
+      if (items[last] case final AssistantTextItem tail) {
         for (var i = last; i > prompt; i--) {
-          if (items[i] is AssistantTextItem) {
+          if (items[i] case final AssistantTextItem text) {
+            // An earlier intermediate message whose finalReply was cleared
+            // (e.g. before a background task_notification) stays folded.
+            if (tail.finalReply && !text.finalReply) break;
             answer = i;
           } else if (items[i] is! ThinkingItem) {
             break;
@@ -226,8 +237,8 @@ class StepFolds {
       items,
       thoughtRuns,
       thoughtOf,
-      editRuns,
-      editOf,
+      supersededTodos,
+      liveTodo,
     );
   }
 
@@ -241,12 +252,19 @@ class StepFolds {
   /// For each thought shown in an earlier one's row, where that run starts.
   final List<int?> _thoughtOf;
 
-  /// Where each run of consecutive edits of the same file ends, by where
-  /// it starts.
-  final Map<int, int> _editRuns;
+  /// Indices of earlier todo-list calls superseded by a newer one in the same
+  /// turn: hidden from the chat stream so repeated TodoWrite calls do not stack.
+  final Set<int> _supersededTodos;
 
-  /// For each edit shown in an earlier one's row, where that run starts.
-  final List<int?> _editOf;
+  /// Index of the latest todo-list call of the live turn, if any.
+  final int? _liveTodo;
+
+  /// Whether row [index] is an earlier todo-list call superseded by a newer one
+  /// in the same turn.
+  bool isSupersededTodo(int index) => _supersededTodos.contains(index);
+
+  /// Whether row [index] is the active todo-list call of a live turn.
+  bool isLiveTodo(int index) => _liveTodo == index;
 
   /// The runs of thoughts as one, as asked for.
   final Map<int, ThinkingItem> _merged = {};
@@ -261,21 +279,9 @@ class StepFolds {
     ]);
   }
 
-  /// Consecutive edits of the same file starting at [index]; empty if it
-  /// is not the first of two or more.
-  List<CodeDiffItem> editGroupAt(int index) {
-    final end = _editRuns[index];
-    if (end == null) return const [];
-    return [for (var i = index; i < end; i++) _items[i] as CodeDiffItem];
-  }
-
   /// Whether item [index] is a thought shown in an earlier one's row.
   bool _mergedAway(int index) =>
       index < _thoughtOf.length && _thoughtOf[index] != null;
-
-  /// Whether item [index] is an edit shown in an earlier one's row.
-  bool _editFollow(int index) =>
-      index < _editOf.length && _editOf[index] != null;
 
   /// The last item row [index] shows: of a run of thoughts it starts, the
   /// run's last.
@@ -313,30 +319,50 @@ class StepFolds {
     final steps = stepsAt(index);
     if (steps == null) return (work: workLine, steps: null, item: own);
     final stepsLine = steps.start == index ? steps : null;
-    final liveLast =
-        _rowEnd(index) == steps.end - 1 &&
-        steps.end == _liveEnd &&
-        isUnderWay(shownAt(index, item));
-    // Open, consecutive edits of one file share a row; closed, a run still
-    // under way shows its last step as it goes.
+    // Closed, a run still under way shows its last step as it goes.
     final shown =
         own &&
-        !(_editFollow(index) && isOpen(steps)) &&
-        (isOpen(steps) || liveLast);
+        (isOpen(steps) ||
+            (_rowEnd(index) == steps.end - 1 &&
+                steps.end == _liveEnd &&
+                isUnderWay(shownAt(index, item))));
     return (work: workLine, steps: stepsLine, item: shown);
   }
 }
 
+/// Whether [item] is a non-failed todo call that carries a full todo list
+/// (`TodoWrite` or `TaskList` with parsed items).
+bool hasTodoList(ChatItem item) {
+  if (item is! ToolCallItem ||
+      item.kind != ToolKind.todo ||
+      item.status == ToolStatus.failed) {
+    return false;
+  }
+  return switch (item.tool) {
+    'TodoWrite' => switch (item.input['todos']) {
+      final List todos => todos.any((e) => e is Map),
+      _ => false,
+    },
+    'TaskList' => _taskLinePattern.hasMatch(item.output ?? ''),
+    _ => false,
+  };
+}
+
+final _taskLinePattern = RegExp(r'^#\S+ \[\w+\] .+', multiLine: true);
+
 /// Whether [item] is a quick step, folded with others like it: a thought,
-/// a file edit, or a tool call that only looks around or runs something.
-/// Not a subagent, a message to another agent, a question to the user
-/// (with what they answered), a goal proposed, pictures made, a refused
-/// call, nor a command left running in the background.
+/// or a tool call that only looks around or runs something. Not an edit
+/// (shown on its own), a subagent, a message to another agent, a question
+/// to the user (with what they answered), a goal proposed, pictures made,
+/// a todo list snapshot (shown as a card or milestone), a refused call, nor
+/// a command left running in the background.
 bool isQuickStep(ChatItem item) => switch (item) {
-  ThinkingItem() || CodeDiffItem() => true,
+  ThinkingItem() => true,
   ToolCallItem(:final kind, :final status) =>
     status != ToolStatus.denied &&
+        !hasTodoList(item) &&
         switch (kind) {
+          ToolKind.edit ||
           ToolKind.agent ||
           ToolKind.message ||
           ToolKind.question ||
@@ -433,23 +459,9 @@ class StepTally {
     }
   }
 
-  /// Unique files edited in the run.
-  int get editFiles => _files.length;
-  final Set<String> _files = {};
-
-  /// Lines added and removed across those edits.
-  int editAdded = 0;
-  int editRemoved = 0;
-
   /// Counts [item] when it is a quick step.
   void add(ChatItem item) {
     if (!isQuickStep(item)) return;
-    if (item is CodeDiffItem) {
-      _files.add(item.path);
-      editAdded += item.added;
-      editRemoved += item.removed;
-      return;
-    }
     final action = switch (item) {
       ToolCallItem(:final kind) => switch (kind) {
         ToolKind.read => StepAction.read,
@@ -458,7 +470,6 @@ class StepTally {
         ToolKind.web => StepAction.fetch,
         ToolKind.command => StepAction.run,
         ToolKind.browser => StepAction.browse,
-        ToolKind.edit => null,
         _ => StepAction.use,
       },
       TerminalItem(:final command) => commandAction(command),

@@ -2476,6 +2476,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get todoAllDone => '全部完成';
 
   @override
+  String get todoBoardExpand => '展开计划';
+
+  @override
+  String get todoBoardCollapse => '收起计划';
+
+  @override
   String get todoNone => '列表为空';
 
   @override
@@ -3019,8 +3025,18 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String noticeKernelSwitch(String target) {
-    return '已无缝传递上下文到 $target';
+  String noticeKernelSwitch(String from, String to) {
+    return '上下文已从 $from 无损转到 $to';
+  }
+
+  @override
+  String noticeAccountSwitch(String target, String account) {
+    return '$target 账号已切换为 $account';
+  }
+
+  @override
+  String noticeAccountSwitchUnknown(String target) {
+    return '$target 账号已切换';
   }
 
   @override
@@ -3191,6 +3207,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get stripKeepAll => '全部保留';
+
+  @override
+  String get stripAlwaysAccept => '永久接受';
 
   @override
   String get stripKeep => '保留';
@@ -10935,7 +10954,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sshSettingsConfigHosts => '~/.ssh/config 里的主机';
 
   @override
-  String get sshSettingsConfigHostsDescription => '在这个文件里修改；内核按“自动”。';
+  String get sshSettingsConfigHostsDescription => '连接配置在文件中修改，内核可在此单独指定。';
 
   @override
   String get sshSettingsOpenConfig => '打开文件';
@@ -12860,37 +12879,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get gitCloneCommand => '克隆仓库…';
 
   @override
-  String get gitReviewWithAi => '用 AI 审查改动';
-
-  @override
-  String get gitReviewStop => '停止审查';
-
-  @override
-  String get gitReviewBeforeCommit => '提交前用 AI 审查';
-
-  @override
-  String get gitReviewRunning => '正在审查改动…';
-
-  @override
-  String get gitReviewClean => '没有发现问题';
-
-  @override
-  String gitReviewFound(int count) {
-    return '发现 $count 个问题';
-  }
-
-  @override
-  String get gitReviewCommitAnyway => '仍然提交';
-
-  @override
-  String get gitReviewCommitAndPushAnyway => '仍然提交并推送';
-
-  @override
-  String gitReviewFailed(String error) {
-    return '审查失败：$error';
-  }
-
-  @override
   String get gitAskAiCommit => '问 AI 这个提交';
 
   @override
@@ -14147,6 +14135,13 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get generalSettingsRewindKeep => '保留改动';
+
+  @override
+  String get generalSettingsAutoKeepChanges => '永久接受文件更改';
+
+  @override
+  String get generalSettingsAutoKeepChangesDescription =>
+      '自动保留智能体的文件更改，不再显示更改列表和保留/撤销确认。修改历史消息时仍可撤回文件。';
 
   @override
   String get settingsTransferTitle => '迁移到另一台电脑';

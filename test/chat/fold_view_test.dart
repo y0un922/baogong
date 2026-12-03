@@ -116,21 +116,20 @@ void main() {
     expect(_text('Found it.'), findsNothing);
     expect(_text('main.dart'), findsNothing);
 
-    // Open: its words, its runs folded on their own; the work line drops
+    // Open: its words and edit, its run folded on its own; work line drops
     // the step tally so it does not repeat the child fold below.
     await _toggle(tester, find.byType(WorkFoldLine));
     expect(_text('read 2 files'), findsNothing);
     expect(_text('Found it.'), findsOneWidget);
+    expect(_text('main.dart'), findsOneWidget);
+    expect(_text('b.dart'), findsOneWidget);
     expect(
       _text('Read 1 file, searched 1 pattern · thought 3s'),
       findsOneWidget,
     );
-    expect(_text('Edited 1 file +1 -1 · read 1 file'), findsOneWidget);
-    expect(_text('main.dart'), findsNothing);
     expect(_text('a.dart'), findsNothing);
-    expect(_text('b.dart'), findsNothing);
 
-    await _toggle(tester, find.byType(StepsFoldLine).first);
+    await _toggle(tester, find.byType(StepsFoldLine));
     expect(_text('a.dart'), findsOneWidget);
     expect(_text('grep -rn foo lib'), findsOneWidget);
 

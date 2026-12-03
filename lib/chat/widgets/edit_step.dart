@@ -18,22 +18,16 @@ import 'hover_builder.dart';
 import 'own_selection.dart';
 import 'step_header.dart';
 
-/// A file edit as one compact row that opens to its diff. Consecutive
-/// edits of the same file ([also]) share the row, marked ×N, and open to
-/// each diff in turn.
+/// A file edit as one compact row that opens to its diff.
 class EditStep extends StatelessWidget {
   const EditStep({
     super.key,
     required this.item,
-    this.also = const [],
     this.expanded = false,
     this.onToggle,
   });
 
   final CodeDiffItem item;
-
-  /// Later consecutive edits of the same file, shown as one row with [item].
-  final List<CodeDiffItem> also;
 
   /// Whether the diff is open, as [EditDetail.compact] shows it; a card
   /// is always.
@@ -43,12 +37,7 @@ class EditStep extends StatelessWidget {
   /// How many lines the open diff shows before it fades and offers more.
   static const previewLines = 12;
 
-  List<CodeDiffItem> get _all => [item, ...also];
-
-  int get _added => _all.fold(0, (sum, item) => sum + item.added);
-  int get _removed => _all.fold(0, (sum, item) => sum + item.removed);
-
-  bool get _canOpen => _all.any((item) => item.lines.isNotEmpty);
+  bool get _canOpen => item.lines.isNotEmpty;
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
@@ -62,14 +51,11 @@ class EditStep extends StatelessWidget {
         children: [
           _CompactRow(
             item: item,
-            added: _added,
-            removed: _removed,
-            times: _all.length,
+            added: item.added,
+            removed: item.removed,
             onToggle: toggle,
           ),
-          if (open)
-            for (final diff in _all)
-              if (diff.lines.isNotEmpty) _Card(item: diff),
+          if (open && item.lines.isNotEmpty) _Card(item: item),
         ],
       );
     },
@@ -125,14 +111,12 @@ class _CompactRow extends StatelessWidget {
     required this.item,
     required this.added,
     required this.removed,
-    required this.times,
     this.onToggle,
   });
 
   final CodeDiffItem item;
   final int added;
   final int removed;
-  final int times;
   final VoidCallback? onToggle;
 
   @override
@@ -223,16 +207,6 @@ class _CompactRow extends StatelessWidget {
                             fontSize: StepHeader.fontSize,
                           ),
                         ),
-                      if (times > 1) ...[
-                        const SizedBox(width: 6),
-                        Text(
-                          '×$times',
-                          style: TextStyle(
-                            color: AppColors.textFaint,
-                            fontSize: StepHeader.fontSize,
-                          ),
-                        ),
-                      ],
                       const SizedBox(width: 8),
                       _DiffStat(added: added, removed: removed),
                     ],

@@ -108,36 +108,6 @@ void main() {
     expect(find.text('+12 -4', findRichText: true), findsOneWidget);
   });
 
-  testWidgets('consecutive edits of one file share a row marked ×N', (
-    tester,
-  ) async {
-    final first = _edit(added: 2, removed: 1);
-    final second = _edit(added: 4, removed: 2);
-    final third = _edit(added: 1, removed: 0);
-    var expanded = false;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: StatefulBuilder(
-            builder: (context, setState) => EditStep(
-              item: first,
-              also: [second, third],
-              expanded: expanded,
-              onToggle: () => setState(() => expanded = !expanded),
-            ),
-          ),
-        ),
-      ),
-    );
-    expect(find.text('×3'), findsOneWidget);
-    expect(find.text('+7 -3', findRichText: true), findsOneWidget);
-    expect(find.byType(IdeCodeDiff), findsNothing);
-
-    await tester.tap(find.text('a.dart'));
-    await tester.pump();
-    expect(find.byType(IdeCodeDiff), findsNWidgets(3));
-  });
-
   testWidgets('opening a long diff clips it and offers Show all', (
     tester,
   ) async {

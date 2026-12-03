@@ -1478,6 +1478,8 @@
     }
   },
   "todoAllDone": "All done",
+  "todoBoardExpand": "Show the plan",
+  "todoBoardCollapse": "Hide the plan",
   "todoNone": "List empty",
   "todoAdded": "Added todo",
   "todoStarted": "Started todo",
@@ -1895,9 +1897,33 @@
   "@noticeCompactedTokens": {"placeholders": {"tokens": {"type": "String"}}},
   "noticeCompactedFromTo": "{before} → {after} tokens",
   "@noticeCompactedFromTo": {"placeholders": {"before": {"type": "String"}, "after": {"type": "String"}}},
-  "noticeKernelSwitch": "Context seamlessly handed off to {target}",
+  "noticeKernelSwitch": "Context moved losslessly from {from} to {to}",
   "@noticeKernelSwitch": {
-    "description": "Shown on the inline divider when a conversation switches between kernels (e.g. Claude Code to Antigravity ACP or back).",
+    "description": "Shown on the inline pill when a conversation switches between kernels (e.g. Claude Code to Antigravity ACP or back).",
+    "placeholders": {
+      "from": {
+        "type": "String"
+      },
+      "to": {
+        "type": "String"
+      }
+    }
+  },
+  "noticeAccountSwitch": "{target} account switched to {account}",
+  "@noticeAccountSwitch": {
+    "description": "Shown on the inline divider when a runtime switches accounts mid-conversation (e.g. remote SSH Antigravity account switch), with a masked email.",
+    "placeholders": {
+      "target": {
+        "type": "String"
+      },
+      "account": {
+        "type": "String"
+      }
+    }
+  },
+  "noticeAccountSwitchUnknown": "{target} account switched",
+  "@noticeAccountSwitchUnknown": {
+    "description": "Shown on the inline divider when a runtime switches accounts mid-conversation without a known email.",
     "placeholders": {
       "target": {
         "type": "String"
@@ -2083,6 +2109,10 @@
   },
   "stripUndoAll": "Undo all",
   "stripKeepAll": "Keep all",
+  "stripAlwaysAccept": "Always accept",
+  "@stripAlwaysAccept": {
+    "description": "Context menu item on the changed files header and the IDE agent edits menu: keeps all current changes and enables automatic acceptance for future agent edits."
+  },
   "stripKeep": "Keep",
   "stripUndo": "Undo",
   "agentKeepFile": "Keep file",
@@ -8077,7 +8107,7 @@
   "@sshSettingsVia": {"placeholders": {"host": {"type": "String"}}},
   "sshSettingsTyped": "As typed",
   "sshSettingsConfigHosts": "Hosts of ~/.ssh/config",
-  "sshSettingsConfigHostsDescription": "Changed in that file; their core is Automatic.",
+  "sshSettingsConfigHostsDescription": "Changed in that file; pick the core each runs here.",
   "sshSettingsOpenConfig": "Open File",
   "sshServerAddTitle": "Add SSH Server",
   "sshServerAddSubtitle": "Saved to the remote list: connect to it in one click.",
@@ -8981,17 +9011,6 @@
   "gitCloneButton": "Clone",
   "gitCloning": "Cloning…",
   "gitCloneCommand": "Clone Repository…",
-  "gitReviewWithAi": "Review Changes with AI",
-  "gitReviewStop": "Stop the Review",
-  "gitReviewBeforeCommit": "Review with AI Before Committing",
-  "gitReviewRunning": "Reviewing the changes…",
-  "gitReviewClean": "No problems found",
-  "gitReviewFound": "{count, plural, =1{1 problem found} other{{count} problems found}}",
-  "@gitReviewFound": {"placeholders": {"count": {"type": "int"}}},
-  "gitReviewCommitAnyway": "Commit Anyway",
-  "gitReviewCommitAndPushAnyway": "Commit and Push Anyway",
-  "gitReviewFailed": "Could not review the changes: {error}",
-  "@gitReviewFailed": {"placeholders": {"error": {"type": "String"}}},
   "gitAskAiCommit": "Ask AI About This Commit",
   "gitAskAiCommitPrompt": "Explain commit {id} (\u201c{subject}\u201d): what it changes and why, and anything in it that looks risky. Read it with `git show {id}`.",
   "@gitAskAiCommitPrompt": {"placeholders": {"id": {"type": "String"}, "subject": {"type": "String"}}},
@@ -9483,6 +9502,8 @@
   "generalSettingsRewindAsk": "Ask Each Time",
   "generalSettingsRewindRevert": "Undo the Changes",
   "generalSettingsRewindKeep": "Keep the Changes",
+  "generalSettingsAutoKeepChanges": "Always Accept File Changes",
+  "generalSettingsAutoKeepChangesDescription": "Accept the agent's file changes automatically without showing the pending changes bar or review actions. Editing an earlier message can still undo files.",
   "settingsTransferTitle": "Move to Another Computer",
   "settingsTransferDescription": "Your settings, keybindings and upstreams with their models, in one file to import on the other computer.",
   "settingsTransferLabel": "Settings file",

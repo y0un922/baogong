@@ -28,8 +28,9 @@ class ChatItemView extends StatelessWidget {
   const ChatItemView({
     super.key,
     required this.item,
-    this.also = const [],
     this.expanded = false,
+    this.historicalTodo = false,
+    this.liveTodo = false,
     this.onToggle,
     this.onEdit,
     this.onMoveToBackground,
@@ -39,10 +40,15 @@ class ChatItemView extends StatelessWidget {
   });
 
   final ChatItem item;
-
-  /// Later consecutive edits of the same file, when [item] is one.
-  final List<CodeDiffItem> also;
   final bool expanded;
+
+  /// Whether this item is an earlier todo-list snapshot superseded by a newer
+  /// one in the same turn (rendered as an ultra-light milestone row without
+  /// the `Todos x/y` prefix).
+  final bool historicalTodo;
+
+  /// Whether this item is the active todo-list call of a live turn.
+  final bool liveTodo;
   final VoidCallback? onToggle;
 
   /// Starts editing a user message.
@@ -138,6 +144,8 @@ class ChatItemView extends StatelessWidget {
           images: images,
           imageFiles: imageFiles,
           expanded: expanded,
+          historicalTodo: historicalTodo,
+          liveTodo: liveTodo,
           onToggle: onToggle,
           onSetGoal: onSetGoal,
         ),
@@ -169,7 +177,6 @@ class ChatItemView extends StatelessWidget {
         ),
       final CodeDiffItem diff => EditStep(
         item: diff,
-        also: also,
         expanded: expanded,
         onToggle: onToggle,
       ),

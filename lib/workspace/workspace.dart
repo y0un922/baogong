@@ -378,6 +378,46 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
   List<Project> get projects => List.unmodifiable(_projects);
   final List<Project> _projects;
 
+  /// Whether [path] is a saved, visible remote project that may be reopened by
+  /// a local launcher. This deliberately does not accept an arbitrary host or
+  /// directory from an external request.
+  bool isSavedVisibleRemoteProject(String path) {
+    final host = RemoteLocation.hostOf(path);
+    if (!RemoteLocation.isRemote(path) || host == null || host.isEmpty) {
+      return false;
+    }
+    final project = _projects
+        .where((project) => project.path == path)
+        .firstOrNull;
+    if (project != null) return !isHidden(project);
+    if (!_folders.contains(path) && !_recentFolders.contains(path)) {
+      return false;
+    }
+    return !_hiddenProjects.containsKey(path) && !_hiding.contains(path);
+  }
+
+  /// Whether [path] is a remote file the user already opened here (e.g. from
+  /// the File menu's Open Recent) on a host that is still known and visible.
+  bool isSavedVisibleRemoteFile(String path) {
+    final host = RemoteLocation.hostOf(path);
+    if (!RemoteLocation.isRemote(path) || host == null || host.isEmpty) {
+      return false;
+    }
+    if (!_recentFiles.contains(path)) return false;
+    if (_sshHosts.contains(host)) return true;
+    for (final project in _projects) {
+      if (project.host == host && !isHidden(project)) return true;
+    }
+    for (final folder in [..._folders, ..._recentFolders]) {
+      if (RemoteLocation.hostOf(folder) == host &&
+          !_hiddenProjects.containsKey(folder) &&
+          !_hiding.contains(folder)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /// The agents, but those about to be deleted ([deleteLater]).
   List<AgentThread> get threads => List.unmodifiable(
     _deleting.isEmpty
@@ -2024,6 +2064,8 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
     final hidden = {
       for (final project in _projects)
         if (project.host == host) project.path: ?_hiddenProjects[project.path],
+      for (final path in [..._folders, ..._recentFolders])
+        if (RemoteLocation.hostOf(path) == host) path: ?_hiddenProjects[path],
     };
     if (hidden.isNotEmpty) {
       // Taken off with the host: at the time it went, the last.
@@ -2049,6 +2091,11 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
       // Those off already stay as they were (see [addSshHost]).
       if (project.host == host) {
         _hiddenProjects.putIfAbsent(project.path, () => now);
+      }
+    }
+    for (final path in [..._folders, ..._recentFolders]) {
+      if (RemoteLocation.hostOf(path) == host) {
+        _hiddenProjects.putIfAbsent(path, () => now);
       }
     }
     if (_sidebarHost == host) _sidebarHost = null;
@@ -2842,8 +2889,9 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
   /// takes them once it is, until then the catalog lists the old title.
   final Map<String, String> _names = {};
 
-  /// Folders opened where no kernel keeps a session yet; those in the
-  /// system's temporary folder opened here, sessions kept there or not.
+  /// Folders opened where no kernel keeps a session yet, or where it kept
+  /// none since the last one was deleted; those in the system's temporary
+  /// folder opened here, sessions kept there or not.
   final List<String> _folders = [];
 
   /// Forgets what was kept for sessions and folders the catalogs no longer
@@ -3656,7 +3704,9 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
       if (snapshot.model case final model?) {
         for (final (kind, value) in [
           (KernelChoiceKind.effort, snapshot.effort),
-          if (before.model == model)
+          if (before.model == model &&
+              before.context != null &&
+              snapshot.context != before.context)
             (KernelChoiceKind.context, snapshot.context),
         ]) {
           final key = modelSettingKey(kind, model);
@@ -4857,6 +4907,17 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
     _turnsRun.remove(thread);
     if (_draftKeys.remove(thread) case final key?) _forgetDraft(key);
     _threads.remove(thread);
+    // Its project's last agent gone, the project stays listed: no catalog
+    // lists a folder with no sessions (see [_folders]). A remote one is
+    // there already: it is listed only for being opened.
+    final project = thread.project;
+    if (_projects.contains(project) &&
+        !_threads.any((t) => t.project == project && t.id != null) &&
+        !isHidden(project) &&
+        !_folders.contains(project.path)) {
+      _folders.add(project.path);
+      if (save) _save();
+    }
     if (leave) _leave(thread);
     // Left: an aside no more (see [deleteAll] for those yet to leave).
     _pendingAsides.remove(thread);

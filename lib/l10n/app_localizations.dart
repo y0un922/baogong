@@ -4532,6 +4532,18 @@ abstract class AppLocalizations {
   /// **'All done'**
   String get todoAllDone;
 
+  /// No description provided for @todoBoardExpand.
+  ///
+  /// In en, this message translates to:
+  /// **'Show the plan'**
+  String get todoBoardExpand;
+
+  /// No description provided for @todoBoardCollapse.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide the plan'**
+  String get todoBoardCollapse;
+
   /// No description provided for @todoNone.
   ///
   /// In en, this message translates to:
@@ -5384,11 +5396,23 @@ abstract class AppLocalizations {
   /// **'{before} → {after} tokens'**
   String noticeCompactedFromTo(String before, String after);
 
-  /// Shown on the inline divider when a conversation switches between kernels (e.g. Claude Code to Antigravity ACP or back).
+  /// Shown on the inline pill when a conversation switches between kernels (e.g. Claude Code to Antigravity ACP or back).
   ///
   /// In en, this message translates to:
-  /// **'Context seamlessly handed off to {target}'**
-  String noticeKernelSwitch(String target);
+  /// **'Context moved losslessly from {from} to {to}'**
+  String noticeKernelSwitch(String from, String to);
+
+  /// Shown on the inline divider when a runtime switches accounts mid-conversation (e.g. remote SSH Antigravity account switch), with a masked email.
+  ///
+  /// In en, this message translates to:
+  /// **'{target} account switched to {account}'**
+  String noticeAccountSwitch(String target, String account);
+
+  /// Shown on the inline divider when a runtime switches accounts mid-conversation without a known email.
+  ///
+  /// In en, this message translates to:
+  /// **'{target} account switched'**
+  String noticeAccountSwitchUnknown(String target);
 
   /// No description provided for @activityPlanning.
   ///
@@ -5635,6 +5659,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Keep all'**
   String get stripKeepAll;
+
+  /// Context menu item on the changed files header and the IDE agent edits menu: keeps all current changes and enables automatic acceptance for future agent edits.
+  ///
+  /// In en, this message translates to:
+  /// **'Always accept'**
+  String get stripAlwaysAccept;
 
   /// No description provided for @stripKeep.
   ///
@@ -18754,7 +18784,7 @@ abstract class AppLocalizations {
   /// No description provided for @sshSettingsConfigHostsDescription.
   ///
   /// In en, this message translates to:
-  /// **'Changed in that file; their core is Automatic.'**
+  /// **'Changed in that file; pick the core each runs here.'**
   String get sshSettingsConfigHostsDescription;
 
   /// No description provided for @sshSettingsOpenConfig.
@@ -22075,60 +22105,6 @@ abstract class AppLocalizations {
   /// **'Clone Repository…'**
   String get gitCloneCommand;
 
-  /// No description provided for @gitReviewWithAi.
-  ///
-  /// In en, this message translates to:
-  /// **'Review Changes with AI'**
-  String get gitReviewWithAi;
-
-  /// No description provided for @gitReviewStop.
-  ///
-  /// In en, this message translates to:
-  /// **'Stop the Review'**
-  String get gitReviewStop;
-
-  /// No description provided for @gitReviewBeforeCommit.
-  ///
-  /// In en, this message translates to:
-  /// **'Review with AI Before Committing'**
-  String get gitReviewBeforeCommit;
-
-  /// No description provided for @gitReviewRunning.
-  ///
-  /// In en, this message translates to:
-  /// **'Reviewing the changes…'**
-  String get gitReviewRunning;
-
-  /// No description provided for @gitReviewClean.
-  ///
-  /// In en, this message translates to:
-  /// **'No problems found'**
-  String get gitReviewClean;
-
-  /// No description provided for @gitReviewFound.
-  ///
-  /// In en, this message translates to:
-  /// **'{count, plural, =1{1 problem found} other{{count} problems found}}'**
-  String gitReviewFound(int count);
-
-  /// No description provided for @gitReviewCommitAnyway.
-  ///
-  /// In en, this message translates to:
-  /// **'Commit Anyway'**
-  String get gitReviewCommitAnyway;
-
-  /// No description provided for @gitReviewCommitAndPushAnyway.
-  ///
-  /// In en, this message translates to:
-  /// **'Commit and Push Anyway'**
-  String get gitReviewCommitAndPushAnyway;
-
-  /// No description provided for @gitReviewFailed.
-  ///
-  /// In en, this message translates to:
-  /// **'Could not review the changes: {error}'**
-  String gitReviewFailed(String error);
-
   /// No description provided for @gitAskAiCommit.
   ///
   /// In en, this message translates to:
@@ -24234,6 +24210,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Keep the Changes'**
   String get generalSettingsRewindKeep;
+
+  /// No description provided for @generalSettingsAutoKeepChanges.
+  ///
+  /// In en, this message translates to:
+  /// **'Always Accept File Changes'**
+  String get generalSettingsAutoKeepChanges;
+
+  /// No description provided for @generalSettingsAutoKeepChangesDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Accept the agent\'s file changes automatically without showing the pending changes bar or review actions. Editing an earlier message can still undo files.'**
+  String get generalSettingsAutoKeepChangesDescription;
 
   /// No description provided for @settingsTransferTitle.
   ///
