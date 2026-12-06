@@ -4293,6 +4293,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get themeSelectPlaceholder => 'Select Color Theme';
 
   @override
+  String get themeObsidianIndigo => 'Obsidian Indigo (Alpha)';
+
+  @override
   String get dateNow => 'now';
 
   @override
@@ -5330,6 +5333,15 @@ class AppLocalizationsEn extends AppLocalizations {
     });
     return '$_temp0';
   }
+
+  @override
+  String langSourceReadFailed(String name) {
+    return 'Cannot read library source \'$name\'.';
+  }
+
+  @override
+  String get langSourceUnavailable =>
+      'No source or decompiled content is available.';
 
   @override
   String get langNavigationUnavailable =>
@@ -8402,6 +8414,30 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String appearanceSettingsColorThemeLabel(String theme) {
     return 'Color theme: $theme';
+  }
+
+  @override
+  String get appearanceSettingsPreferredLightTheme => 'Preferred Light Theme';
+
+  @override
+  String get appearanceSettingsPreferredLightThemeDescription =>
+      'Used in Auto mode when your system is in light appearance.';
+
+  @override
+  String appearanceSettingsPreferredLightThemeLabel(String theme) {
+    return 'Preferred light theme: $theme';
+  }
+
+  @override
+  String get appearanceSettingsPreferredDarkTheme => 'Preferred Dark Theme';
+
+  @override
+  String get appearanceSettingsPreferredDarkThemeDescription =>
+      'Used in Auto mode when your system is in dark appearance.';
+
+  @override
+  String appearanceSettingsPreferredDarkThemeLabel(String theme) {
+    return 'Preferred dark theme: $theme';
   }
 
   @override

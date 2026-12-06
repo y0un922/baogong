@@ -221,6 +221,10 @@ abstract final class ClaudeSdkTools {
         final String text => text.trim(),
         _ => '',
       };
+      final savedFiles = switch ((files, output)) {
+        (final files?, final output?) => files(output),
+        _ => const <String>[],
+      };
       return ToolCallItem(
         kind: kind,
         tool: name,
@@ -232,10 +236,7 @@ abstract final class ClaudeSdkTools {
         status: status,
         output: output,
         images: images,
-        imageFiles: switch ((files, output)) {
-          (final files?, final output?) => files(output),
-          _ => imageFiles,
-        },
+        imageFiles: savedFiles.isNotEmpty ? savedFiles : imageFiles,
       );
     }
     return null;

@@ -448,6 +448,9 @@ class PiKernel
   List<RateLimitWindow> get accountLimits => const [];
 
   @override
+  String? get usageAccount => null;
+
+  @override
   Future<void> refreshUsage({bool force = false}) async {
     if (_running) await _refreshStats();
   }

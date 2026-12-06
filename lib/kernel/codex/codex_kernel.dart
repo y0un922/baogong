@@ -366,6 +366,9 @@ class CodexKernel
   List<RateLimitWindow> get accountLimits => _limits;
 
   @override
+  String? get usageAccount => null;
+
+  @override
   Future<void> refreshUsage({bool force = false}) async {
     try {
       final usage = await _request('account/rateLimits/read', const {});

@@ -269,14 +269,23 @@ class _FilePreviewState extends State<FilePreview> {
         _ => false,
       };
 
+  bool get _isLog => p.extension(_request.path).toLowerCase() == '.log';
+
   /// The file's own text shows, to edit: not its changes, nor the index's,
   /// nor what is only shown ([FileOpenRequest.readOnly]).
   bool get _editable =>
       !_request.diff && _request.modified == null && !_request.readOnly;
 
+  /// Whether the file's text is shown in [IdeCodeEditor]: editable files, and
+  /// read-only `.log` files so they can be monitored with tail (`tail -f`).
+  bool get _usesEditor =>
+      !_request.diff &&
+      _request.modified == null &&
+      (!_request.readOnly || _isLog);
+
   /// Whether tail monitoring can be toggled on the currently shown view.
   bool get _canTail =>
-      _editable &&
+      _usesEditor &&
       _loaded is _Text &&
       !_media &&
       (_markdown == null || _source);
@@ -284,7 +293,7 @@ class _FilePreviewState extends State<FilePreview> {
   @override
   void initState() {
     super.initState();
-    if (widget.edit case final edit? when _editable) _attach(edit);
+    if (widget.edit case final edit? when _usesEditor) _attach(edit);
     EditorLanguageOverrides.instance.addListener(_languageModesChanged);
     EditorWordWrap.on.addListener(_editChanged);
     IdeLanguageNames.ensureLoaded(() {
@@ -325,12 +334,13 @@ class _FilePreviewState extends State<FilePreview> {
     final old = oldWidget.request;
     if (old.path != _request.path ||
         old.diff != _request.diff ||
+        old.readOnly != _request.readOnly ||
         old.original != _request.original ||
         old.modified != _request.modified ||
         oldWidget.files != widget.files) {
       _dropMarkdown();
       _detach();
-      if (widget.edit case final edit? when _editable) _attach(edit);
+      if (widget.edit case final edit? when _usesEditor) _attach(edit);
       _start();
     } else if (oldWidget.reveal != widget.reveal && !_media) {
       // Asked for again (the agent wrote it again, say): read anew, what
@@ -484,7 +494,7 @@ class _FilePreviewState extends State<FilePreview> {
       _loaded = loaded;
       _encoding = encoding;
       _encodingGuessed = encodingGuessed;
-      if (_editable && text != null) _edited(text, encoding: encoding);
+      if (_usesEditor && text != null) _edited(text, encoding: encoding);
       if (_isMarkdown && text != null) {
         _dropMarkdown();
         _markdown = _edit?.controller.document ?? EditorDocumentModel(text);
@@ -858,8 +868,7 @@ class _FilePreviewState extends State<FilePreview> {
           if ((widget.agentEdit, _agent) case (final edit?, _?)
               when !_isMarkdown || _source)
             IdeAgentEditActions(edit: edit, hunks: _hunks),
-          if (_canTail &&
-              (_tailing || p.extension(path).toLowerCase() == '.log'))
+          if (_canTail && (_tailing || _isLog))
             IdeTailActionButton(
               tailing: _tailing,
               dirty: _edit?.dirty ?? false,
@@ -1042,8 +1051,10 @@ class _FilePreviewState extends State<FilePreview> {
       key: _editor,
       controller: edit.controller,
       path: _request.path,
-      readOnly: _tailing,
-      readOnlyHint: _tailing ? context.l10n.tailReadOnlyHint : null,
+      readOnly: _request.readOnly || _tailing,
+      readOnlyHint: !_request.readOnly && _tailing
+          ? context.l10n.tailReadOnlyHint
+          : null,
       highlights: widget.highlights,
       interfaceSized: false,
       formatter: widget.formatter,
@@ -1068,21 +1079,19 @@ class _FilePreviewState extends State<FilePreview> {
           ),
       ],
     );
-    return _saved(
-      edit,
-      _tailing && _tailPaused
-          ? Stack(
-              children: [
-                Positioned.fill(child: editor),
-                Positioned(
-                  right: 18,
-                  bottom: 16,
-                  child: IdeTailJumpButton(onPressed: _resumeTail),
-                ),
-              ],
-            )
-          : editor,
-    );
+    final view = _tailing && _tailPaused
+        ? Stack(
+            children: [
+              Positioned.fill(child: editor),
+              Positioned(
+                right: 18,
+                bottom: 16,
+                child: IdeTailJumpButton(onPressed: _resumeTail),
+              ),
+            ],
+          )
+        : editor;
+    return _editable ? _saved(edit, view) : view;
   }
 
   /// What [FilePreview.selectedAt] finds at [focus], in it.
