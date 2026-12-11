@@ -470,8 +470,10 @@ class FileOpenScope extends InheritedWidget {
     return null;
   }
 
+  /// [path] as the host spells it: `~` is [home]; a Git Bash drive path
+  /// (`/c/a.png`) is `C:/a.png` on Windows (see [nativePath]).
   String? _expandHome(String path, p.Context context) {
-    if (!path.startsWith('~')) return path;
+    if (!path.startsWith('~')) return nativePath(path, context);
     if (path.length < 3 || (path[1] != '/' && path.codeUnitAt(1) != 92)) {
       return null;
     }
