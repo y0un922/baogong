@@ -58,7 +58,9 @@ void main() {
 
   tearDown(() async {
     // Made read-only by a test.
-    await Process.run('chmod', ['-R', 'u+w', temp.path]);
+    if (!Platform.isWindows) {
+      await Process.run('chmod', ['-R', 'u+w', temp.path]);
+    }
     await temp.delete(recursive: true);
   });
 
@@ -111,6 +113,7 @@ void main() {
           '/NORESTART',
           '/CLOSEAPPLICATIONS',
           '/RELAUNCH',
+          '/MERGETASKS=!desktopicon',
           '/ALLUSERS',
           r'/DIR=C:\Program Files\BaoCode',
           '/WAITPID=4242',
